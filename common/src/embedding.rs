@@ -16,18 +16,55 @@ pub struct Embed {
 impl Embed {
     #[inline(always)]
     pub const fn to_u64(self) -> u64 {
-        unsafe { core::mem::transmute(self) }
+        u64::from_le_bytes([
+            self.control,
+            self.letter,
+            self.grammar,
+            self.freq_tier,
+            self.digit_sym,
+            self.pos_role,
+            self.semantic,
+            self.id_hash,
+        ])
     }
 }
 
 #[repr(C, align(64))]
-pub struct EmbedTable(pub [Embed; 256]);
+pub struct EmbedTable(pub [u64; 256]);
 
 pub static EMBED_TABLE: EmbedTable = EmbedTable(build_embed_table());
 
 #[inline(always)]
 pub const fn embed_of(tok: TokenSet) -> u64 {
-    EMBED_TABLE.0[tok as usize].to_u64()
+    EMBED_TABLE.0[(tok as u8) as usize]
+}
+
+#[inline]
+pub fn embed_batch(tokens: &[TokenSet], out: &mut [u64]) {
+    let len = tokens.len().min(out.len());
+    let tokens = &tokens[..len];
+    let out = &mut out[..len];
+
+    let table = &EMBED_TABLE.0;
+
+    let mut t_chunks = tokens.chunks_exact(4);
+    let mut o_chunks = out.chunks_exact_mut(4);
+
+    for (t, o) in t_chunks.by_ref().zip(o_chunks.by_ref()) {
+        let e0 = table[(t[0] as u8) as usize];
+        let e1 = table[(t[1] as u8) as usize];
+        let e2 = table[(t[2] as u8) as usize];
+        let e3 = table[(t[3] as u8) as usize];
+
+        o[0] = e0;
+        o[1] = e1;
+        o[2] = e2;
+        o[3] = e3;
+    }
+
+    for (&t, o) in t_chunks.remainder().iter().zip(o_chunks.into_remainder()) {
+        *o = table[(t as u8) as usize];
+    }
 }
 
 const fn thermo8(level: u8) -> u8 {
@@ -45,17 +82,8 @@ const fn mix8(x: u8) -> u8 {
     v ^ (v >> 3)
 }
 
-const fn build_embed_table() -> [Embed; 256] {
-    let mut table = [Embed {
-        control: 0,
-        letter: 0,
-        grammar: 0,
-        freq_tier: 0,
-        digit_sym: 0,
-        pos_role: 0,
-        semantic: 0,
-        id_hash: 0,
-    }; 256];
+const fn build_embed_table() -> [u64; 256] {
+    let mut table = [0u64; 256];
 
     let mut i = 0usize;
     while i < 256 {
@@ -177,7 +205,7 @@ const fn build_embed_table() -> [Embed; 256] {
             }
         }
 
-        table[i] = e;
+        table[i] = e.to_u64();
         i += 1;
     }
 

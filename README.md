@@ -1,6 +1,9 @@
 # TODO more contents in README...
+YOU MUST RUN IN RELEASE SO THAT SLACK SLOTS ARE NOT REUSED!
 
-This is from template for my new projects.
+``` rust
+cargo run --release
+```
 
 #### License
 
