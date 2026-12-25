@@ -5,7 +5,7 @@ pub enum TokenSet {
     Pad = 0b0000_0000,
     Bos = 0b0000_0001, // Beginning of story
     Eos = 0b0000_0010, // End of story
-    Space = 0b0000_0011,
+    WhiteSpace = 0b0000_0011,
     Newline = 0b0000_0100,
     Tab = 0b0000_0101,
     Plus = 0b0000_0110,

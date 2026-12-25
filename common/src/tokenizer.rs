@@ -1,9 +1,117 @@
 use crate::tokenset::TokenSet;
 use TokenSet::*;
 
+pub const BYTE_LUT: [TokenSet; 256] = {
+    use TokenSet::*;
+    let mut lut = [Unk; 256];
+    lut[b' ' as usize] = WhiteSpace;
+    lut[b'\n' as usize] = Newline;
+    lut[b'\t' as usize] = Tab;
+    lut[b'.' as usize] = Period;
+    lut[b',' as usize] = Comma;
+    lut[b'"' as usize] = Quote;
+    lut[b'!' as usize] = Exclam;
+    lut[b'?' as usize] = Question;
+    lut[b'\'' as usize] = Apostrophe;
+    lut[b'-' as usize] = Dash;
+    lut[b':' as usize] = Colon;
+
+    // Digits
+    lut[b'0' as usize] = Digit0;
+    lut[b'1' as usize] = Digit1;
+    lut[b'2' as usize] = Digit2;
+    lut[b'3' as usize] = Digit3;
+    lut[b'4' as usize] = Digit4;
+    lut[b'5' as usize] = Digit5;
+
+    let letters = [
+        CharA, CharB, CharC, CharD, CharE, CharF, CharG, CharH, CharI, CharJ, CharK, CharL, CharM,
+        CharN, CharO, CharP, CharQ, CharR, CharS, CharT, CharU, CharV, CharW, CharX, CharY, CharZ,
+    ];
+    let mut idx = 0;
+    while idx < 26 {
+        lut[(b'a' as usize) + idx] = letters[idx];
+        lut[(b'A' as usize) + idx] = letters[idx];
+        idx += 1;
+    }
+    lut
+};
+
 impl TokenSet {
     pub fn from_word_lower(w: &[u8]) -> Self {
         match w {
+            b"<pad>" => Pad,
+            b"<bos>" => Bos,
+            b"<eos>" => Eos,
+            b"<space>" => WhiteSpace,
+            b"<newline>" => Newline,
+            b"<tab>" => Tab,
+            b"<plus>" => Plus,
+            b"<minus>" => Minus,
+            b"<zero>" => Zero,
+            b"<two>" => Two,
+            b"<three>" => Three,
+            b"<equals>" => Equals,
+            b"<escape>" => Escape,
+            b"<unk>" => Unk,
+            b"<ctrl0e>" => Ctrl0E,
+            b"<ctrl0f>" => Ctrl0F,
+            b"<ctrl10>" => Ctrl10,
+            b"<ctrl11>" => Ctrl11,
+            b"<ctrl12>" => Ctrl12,
+            b"<ctrl13>" => Ctrl13,
+            b"<ctrl14>" => Ctrl14,
+            b"<ctrl15>" => Ctrl15,
+            b"<ctrl16>" => Ctrl16,
+            b"<ctrl17>" => Ctrl17,
+            b"<ctrl18>" => Ctrl18,
+            b"<ctrl19>" => Ctrl19,
+            b"<ctrl1a>" => Ctrl1A,
+            b"<ctrl1b>" => Ctrl1B,
+            b"<ctrl1c>" => Ctrl1C,
+            b"<ctrl1d>" => Ctrl1D,
+            b"<ctrl1e>" => Ctrl1E,
+            b"<ctrl1f>" => Ctrl1F,
+            b"a" => CharA,
+            b"b" => CharB,
+            b"c" => CharC,
+            b"d" => CharD,
+            b"e" => CharE,
+            b"f" => CharF,
+            b"g" => CharG,
+            b"h" => CharH,
+            b"i" => CharI,
+            b"j" => CharJ,
+            b"k" => CharK,
+            b"l" => CharL,
+            b"m" => CharM,
+            b"n" => CharN,
+            b"o" => CharO,
+            b"p" => CharP,
+            b"q" => CharQ,
+            b"r" => CharR,
+            b"s" => CharS,
+            b"t" => CharT,
+            b"u" => CharU,
+            b"v" => CharV,
+            b"w" => CharW,
+            b"x" => CharX,
+            b"y" => CharY,
+            b"z" => CharZ,
+            b"0" => Digit0,
+            b"1" => Digit1,
+            b"2" => Digit2,
+            b"3" => Digit3,
+            b"4" => Digit4,
+            b"5" => Digit5,
+            b"." => Period,
+            b"," => Comma,
+            b"\"" => Quote,
+            b"!" => Exclam,
+            b"?" => Question,
+            b"'" => Apostrophe,
+            b"-" => Dash,
+            b":" => Colon,
             b"the" => The,
             b"a" => A,
             b"an" => An,
@@ -60,7 +168,6 @@ impl TokenSet {
             b"out" => Out,
             b"back" => Back,
             b"away" => Away,
-            // Verbs
             b"said" => Said,
             b"asked" => Asked,
             b"went" => Went,
@@ -125,7 +232,6 @@ impl TokenSet {
             b"could" => Could,
             b"would" => Would,
             b"can" => Can,
-            // Nouns & Adjectives
             b"day" => Day,
             b"night" => Night,
             b"sun" => Sun,
@@ -190,62 +296,53 @@ impl TokenSet {
             b"black" => Black,
             b"scary" => Scary,
             b"sorry" => Sorry,
-
-            b" " => Space,
-            b"\n" => Newline,
-            b"\t" => Tab,
-            b"+" => Plus,
-            b"=" => Equals,
-
-            b"a" => CharA,
-            b"b" => CharB,
-            b"c" => CharC,
-            b"d" => CharD,
-            b"e" => CharE,
-            b"f" => CharF,
-            b"g" => CharG,
-            b"h" => CharH,
-            b"i" => CharI,
-            b"j" => CharJ,
-            b"k" => CharK,
-            b"l" => CharL,
-            b"m" => CharM,
-            b"n" => CharN,
-            b"o" => CharO,
-            b"p" => CharP,
-            b"q" => CharQ,
-            b"r" => CharR,
-            b"s" => CharS,
-            b"t" => CharT,
-            b"u" => CharU,
-            b"v" => CharV,
-            b"w" => CharW,
-            b"x" => CharX,
-            b"y" => CharY,
-            b"z" => CharZ,
-
-            b"0" => Digit0,
-            b"1" => Digit1,
-            b"2" => Digit2,
-            b"3" => Digit3,
-            b"4" => Digit4,
-            b"5" => Digit5,
-
-            b"<pad>" => Pad,
-            b"<bos>" => Bos,
-            b"<eos>" => Eos,
-            b"<escape>" => Escape,
-            b"<unk>" => Unk,
-
-            _ => Unk,
+            _ => Unk, // TODO! handle this with char tokens
         }
     }
+
+    const BYTE_LUT: [TokenSet; 256] = {
+        use TokenSet::*;
+        let mut lut = [Unk; 256];
+        lut[b' ' as usize] = WhiteSpace;
+        lut[b'\n' as usize] = Newline;
+        lut[b'\t' as usize] = Tab;
+        lut[b'.' as usize] = Period;
+        lut[b',' as usize] = Comma;
+        lut[b'"' as usize] = Quote;
+        lut[b'!' as usize] = Exclam;
+        lut[b'?' as usize] = Question;
+        lut[b'\'' as usize] = Apostrophe;
+        lut[b'-' as usize] = Dash;
+        lut[b':' as usize] = Colon;
+
+        // Digits
+        lut[b'0' as usize] = Digit0;
+        lut[b'1' as usize] = Digit1;
+        lut[b'2' as usize] = Digit2;
+        lut[b'3' as usize] = Digit3;
+        lut[b'4' as usize] = Digit4;
+        lut[b'5' as usize] = Digit5;
+
+        // Letters (map both cases directly so fallback needs zero lowercasing)
+        let letters = [
+            CharA, CharB, CharC, CharD, CharE, CharF, CharG, CharH, CharI, CharJ, CharK, CharL,
+            CharM, CharN, CharO, CharP, CharQ, CharR, CharS, CharT, CharU, CharV, CharW, CharX,
+            CharY, CharZ,
+        ];
+        let mut idx = 0;
+        while idx < 26 {
+            lut[(b'a' as usize) + idx] = letters[idx];
+            lut[(b'A' as usize) + idx] = letters[idx];
+            idx += 1;
+        }
+        lut
+    };
 
     #[inline(always)]
     pub const fn from_ascii_byte(b: u8) -> Self {
         use TokenSet::*;
         match b {
-            b' ' => Space,
+            b' ' => WhiteSpace,
             b'\n' => Newline,
             b'\t' => Tab,
             b'+' => Plus,
