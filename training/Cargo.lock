@@ -9,7 +9,7 @@ version = "0.0.1"
 [[package]]
 name = "krak_net_ml"
 version = "0.0.1"
-source = "git+https://github.com/had2020/KrakNetML.git#92cdc5a58ee7355f3e4ceb6726abf5cd770a27f9"
+source = "git+https://github.com/had2020/KrakNetML.git#e09896ca744575e04551524c4413f0a1b94f7865"
 
 [[package]]
 name = "training"
