@@ -10,6 +10,17 @@ pub fn corpus_to_tokens(dataset: &str) -> Vec<TokenSet> {
 
     corpus
         .split_whitespace()
-        .map(|word| TokenSet::from_word_lower(word.as_bytes()))
+        .flat_map(|word| {
+            let token = TokenSet::from_word_lower(word.as_bytes());
+
+            if token == TokenSet::Unk {
+                word.as_bytes()
+                    .iter()
+                    .map(|&ch| TokenSet::from_word_lower(&[ch]))
+                    .collect::<Vec<TokenSet>>()
+            } else {
+                vec![token]
+            }
+        })
         .collect()
 }
