@@ -1,0 +1,9 @@
+[package]
+name = "training"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+krak_net_ml = { git = "https://github.com/had2020/KrakNetML.git" } # I will set the verison for crates in the future
+# but for now I am adding anything missing as I go, to improve the framework in the future.
+common = { path = "../common" }
