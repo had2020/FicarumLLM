@@ -61,6 +61,14 @@ pub struct NueralNet {
 }
 
 impl NueralNet {
+    fn new(mut seed: u64) -> Self {
+        Self {
+            l0: BinarizedSTELayer::new(&mut seed), // use the real layers here
+            l1: BinarizedSTELayer::new(&mut seed),
+            l2: BinarizedSTELayer::new(&mut seed),
+        }
+    }
+
     fn save<P: AsRef<std::path::Path>>(&self, path: P) -> std::io::Result<()> {
         save_to_file(path, self)
     }
@@ -75,6 +83,77 @@ impl NueralNet {
 
     fn recv_tcp(bind_addr: &str) -> std::io::Result<Box<Self>> {
         recv_over_tcp(bind_addr)
+    }
+
+    #[inline(always)]
+    fn full_forward(&mut self, inputs: [u64; 1]) -> u64 {
+        let mut hidden0: [u64; 8] = [0; 8];
+        let mut hidden1: [u64; 8] = [0; 8];
+        let mut hidden2: [u64; 8] = [0; 8];
+        let mut hidden3: [u64; 16] = [0; 16];
+        let mut hidden4: [u64; 8] = [0; 8];
+        let mut hidden5: [u64; 8] = [0; 8];
+        let mut hidden6: [u64; 8] = [0; 8];
+        let mut hidden7: [u64; 16] = [0; 16];
+        let mut hidden8: [u64; 8] = [0; 8];
+        let mut hidden9: [u64; 8] = [0; 8];
+        let mut hidden10: [u64; 8] = [0; 8];
+        let mut hidden11: [u64; 16] = [0; 16];
+        let mut hidden12: [u64; 8] = [0; 8];
+        let mut hidden13: [u64; 8] = [0; 8];
+        let mut hidden14: [u64; 8] = [0; 8];
+        let mut hidden15: [u64; 16] = [0; 16];
+        let mut hidden16: [u64; 8] = [9; 8];
+        let mut output: [u64; 4] = [0; 4];
+
+        self.l0_embed.forward(&inputs, &mut hidden0);
+        self.l1_local_temporal.forward(&hidden0, &mut hidden1);
+        self.l2_attn_syntax.forward(&hidden1, &mut hidden2);
+        self.l3_ffn_up.forward(&hidden2, &mut hidden3);
+        self.l4_ffn_down.forward(&hidden3, &mut hidden4);
+        self.l5_scratch_entities.forward(&hidden4, &mut hidden5);
+        self.l6_leaky_scene.forward(&hidden5, &mut hidden6);
+        self.l7_ffn_up.forward(&hidden6, &mut hidden7);
+        self.l8_ffn_down.forward(&hidden7, &mut hidden8);
+        self.l9_attn_coref.forward(&hidden8, &mut hidden9);
+        self.l10_scratch_plot.forward(&hidden9, &mut hidden10);
+        self.l11_ffn_up.forward(&hidden10, &mut hidden11);
+        self.l12_ffn_down.forward(&hidden11, &mut hidden12);
+        self.l13_attn_final.forward(&hidden12, &mut hidden13);
+        self.l14_leaky_refine.forward(&hidden13, &mut hidden0);
+        self.l15_ffn_up.forward(&hidden0, &mut hidden1);
+        self.l16_ffn_down.forward(&hidden1, &mut hidden2);
+        self.l17_head.forward(&hidden2, &output);
+
+        output[0]
+    }
+
+    #[inline(always)]
+    fn full_mutate(&mut self, prng: u64, mutation_rate: u64) {
+        self.l0_embed.mutate(prng, mutation_rate);
+        self.l1_local_temporal.mutate(prng, mutation_rate);
+        self.l2_attn_syntax.mutate(prng, mutation_rate);
+        self.l3_ffn_up.mutate(prng, mutation_rate);
+        self.l4_ffn_down.mutate(prng, mutation_rate);
+        self.l5_scratch_entities.mutate(prng, mutation_rate);
+        self.l6_leaky_scene.mutate(prng, mutation_rate);
+        self.l7_ffn_up.mutate(prng, mutation_rate);
+        self.l8_ffn_down.mutate(prng, mutation_rate);
+        self.l9_attn_coref.mutate(prng, mutation_rate);
+        self.l10_scratch_plot.mutate(prng, mutation_rate);
+        self.l11_ffn_up.mutate(prng, mutation_rate);
+        self.l12_ffn_down.mutate(prng, mutation_rate);
+        self.l13_attn_final.mutate(prng, mutation_rate);
+        self.l14_leaky_refine.mutate(prng, mutation_rate);
+        self.l15_ffn_up.mutate(prng, mutation_rate);
+        self.l16_ffn_down.mutate(prng, mutation_rate);
+    }
+
+    #[inline(always)]
+    fn copy_from(&mut self, src: &NueralNet) {
+        unsafe {
+            std::ptr::copy_nonoverlapping(src as *const NueralNet, self as *mut NueralNet, 1);
+        }
     }
 }
 
