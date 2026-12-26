@@ -216,7 +216,7 @@ pub fn main() {
 
         let end = dataset.len() - 8;
 
-        for _gen in 0..1000 {
+        for _gen in 0..2048 {
             std::thread::scope(|s| {
                 for pair in champions.chunks_exact_mut(2) {
                     let data = &dataset;
@@ -344,24 +344,46 @@ pub fn main() {
         let target_count = num_threads * 2;
         let end = dataset.len() - 8;
 
-        let mut received: Vec<NueralNet> = Vec::with_capacity(target_count);
-        while received.len() < target_count {
+        let arena_size = (num_threads * 2).max(2);
+        let mut arena: Vec<NueralNet> = Vec::with_capacity(arena_size);
+        let mut arena_errs: Vec<u32> = vec![u32::MAX; arena_size];
+
+        while arena.len() < arena_size {
             let net =
                 *NueralNet::recv_tcp(&bind_addr).expect("Failed to receive champion over TCP!");
-            received.push(net);
-            println!("Received champion {}/{}", received.len(), target_count);
+            arena.push(net);
+            println!("Seeded arena {}/{}", arena.len(), arena_size);
         }
 
-        let (best_err, best_idx) = std::thread::scope(|s| {
-            let mut handles = Vec::with_capacity(num_threads);
+        let eval_net = |net: &mut NueralNet| -> u32 {
+            let mut err: u32 = 0;
+            let mut inputs: [u64; 4] = input_window_to_bits([
+                dataset[0], dataset[1], dataset[2], dataset[3], dataset[4], dataset[5], dataset[6],
+                dataset[7],
+            ]);
 
-            for (pair_idx, pair) in received.chunks_exact(2).enumerate() {
+            let mut i = 8;
+            while i <= end {
+                let w = &dataset[i..i + 8];
+                let expected: [u64; 4] =
+                    input_window_to_bits([w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7]]);
+                let out: u64 = net.full_forward(inputs);
+                err += (out ^ expected[0]).count_ones();
+                inputs = expected;
+                i += 8;
+            }
+            err
+        };
+
+        let initial_errs = std::thread::scope(|s| {
+            let mut handles = Vec::with_capacity(arena_size / 2);
+            for (pair_idx, pair) in arena.chunks_exact_mut(2).enumerate() {
                 let data = &dataset;
                 handles.push(s.spawn(move || {
                     let mut net0 = pair[0];
                     let mut net1 = pair[1];
-                    let mut net0_err: u32 = 0;
-                    let mut net1_err: u32 = 0;
+                    let mut e0: u32 = 0;
+                    let mut e1: u32 = 0;
 
                     let mut inputs: [u64; 4] = input_window_to_bits([
                         data[0], data[1], data[2], data[3], data[4], data[5], data[6], data[7],
@@ -372,54 +394,96 @@ pub fn main() {
                         let w = &data[i..i + 8];
                         let expected: [u64; 4] =
                             input_window_to_bits([w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7]]);
-
-                        let out0: u64 = net0.full_forward(inputs);
-                        let out1: u64 = net1.full_forward(inputs);
-
-                        net0_err += (out0 ^ expected[0]).count_ones();
-                        net1_err += (out1 ^ expected[0]).count_ones();
-
+                        e0 += (net0.full_forward(inputs) ^ expected[0]).count_ones();
+                        e1 += (net1.full_forward(inputs) ^ expected[0]).count_ones();
                         inputs = expected;
                         i += 8;
                     }
-
-                    let base = pair_idx * 2;
-                    if net0_err < net1_err {
-                        (net0_err, base)
-                    } else {
-                        (net1_err, base + 1)
-                    }
+                    (pair_idx * 2, e0, e1)
                 }));
             }
-
             handles
                 .into_iter()
                 .map(|h| h.join().unwrap())
-                .min_by_key(|&(err, _)| err)
-                .unwrap()
+                .collect::<Vec<_>>()
         });
 
-        let mut best_net = received[best_idx];
+        for (base, e0, e1) in initial_errs {
+            arena_errs[base] = e0;
+            arena_errs[base + 1] = e1;
+        }
 
-        let w: [u8; 8] = dataset[..8].try_into().unwrap();
-        let first_inputs = input_window_to_bits(w);
-        let first_expected: u64 =
-            (byte_to_bits_u32(dataset[8]) as u64) | ((byte_to_bits_u32(dataset[9]) as u64) << 32);
-        let best_out = best_net.full_forward(first_inputs);
+        let mut global_best_err = u32::MAX;
 
-        let [i0, i1] = bits_to_chars(first_inputs[0]);
-        let [i2, i3] = bits_to_chars(first_inputs[1]);
-        let [i4, i5] = bits_to_chars(first_inputs[2]);
-        let [i6, i7] = bits_to_chars(first_inputs[3]);
-        let [e0, e1] = bits_to_chars(first_expected);
-        let [o0, o1] = bits_to_chars(best_out);
+        loop {
+            let mut challenger = match NueralNet::recv_tcp(&bind_addr) {
+                Ok(b) => *b,
+                Err(e) => {
+                    eprintln!("recv_tcp error: {e}");
+                    continue;
+                }
+            };
 
-        println!("Input:    {i0}{i1}{i2}{i3}{i4}{i5}{i6}{i7}");
-        println!("Expected: {e0}{e1}");
-        println!("Output:   {o0}{o1} (total dataset err: {best_err})");
+            let challenger_err = eval_net(&mut challenger);
 
-        best_net
-            .save(std::path::Path::new("../champions/maleficarum.bin"))
-            .expect("Failed to write best net!");
+            let mut best_idx = 0;
+            let mut worst_idx = 0;
+            for i in 1..arena_size {
+                if arena_errs[i] < arena_errs[best_idx] {
+                    best_idx = i;
+                }
+                if arena_errs[i] > arena_errs[worst_idx] {
+                    worst_idx = i;
+                }
+            }
+
+            if challenger_err < arena_errs[worst_idx] {
+                arena[worst_idx] = challenger;
+                arena_errs[worst_idx] = challenger_err;
+
+                if challenger_err < arena_errs[best_idx] {
+                    best_idx = worst_idx;
+                }
+            }
+
+            let (new_worst_idx, _) = arena_errs
+                .iter()
+                .enumerate()
+                .max_by_key(|&(_, &e)| e)
+                .unwrap();
+
+            if new_worst_idx != best_idx {
+                arena[new_worst_idx] = arena[best_idx];
+                arena_errs[new_worst_idx] = arena_errs[best_idx];
+            }
+
+            let cur_best_err = arena_errs[best_idx];
+            if cur_best_err < global_best_err {
+                global_best_err = cur_best_err;
+                let mut best_net = arena[best_idx];
+
+                let w: [u8; 8] = dataset[..8].try_into().unwrap();
+                let first_inputs = input_window_to_bits(w);
+                let first_expected: u64 = (byte_to_bits_u32(dataset[8]) as u64)
+                    | ((byte_to_bits_u32(dataset[9]) as u64) << 32);
+                let best_out = best_net.full_forward(first_inputs);
+
+                let [i0, i1] = bits_to_chars(first_inputs[0]);
+                let [i2, i3] = bits_to_chars(first_inputs[1]);
+                let [i4, i5] = bits_to_chars(first_inputs[2]);
+                let [i6, i7] = bits_to_chars(first_inputs[3]);
+                let [e0, e1] = bits_to_chars(first_expected);
+                let [o0, o1] = bits_to_chars(best_out);
+
+                println!("--- NEW CHAMPION ---");
+                println!("Input:    {i0}{i1}{i2}{i3}{i4}{i5}{i6}{i7}");
+                println!("Expected: {e0}{e1}");
+                println!("Output:   {o0}{o1} (total dataset err: {global_best_err})");
+
+                best_net
+                    .save(std::path::Path::new("../champions/maleficarum.bin"))
+                    .expect("Failed to write best net!");
+            }
+        }
     }
 }

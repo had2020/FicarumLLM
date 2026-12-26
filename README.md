@@ -1,5 +1,4 @@
 # TODO more contents in README...
-YOU MUST RUN IN RELEASE SO THAT SLACK SLOTS ARE NOT REUSED!
 
 ``` rust
 cargo run --release
