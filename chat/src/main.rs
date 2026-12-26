@@ -144,19 +144,148 @@ impl NueralNet {
 
         buf0_64[0]
     }
+
+    #[inline(always)]
+    pub fn reset_history(&mut self) {
+        self.l1_pos = 0;
+        self.l1_len = 0;
+    }
+}
+
+#[inline(always)]
+fn printable_char(c: char) -> char {
+    if c == '\0' { '.' } else { c }
+}
+
+fn debug_eval_dataset(
+    bot: &mut NueralNet,
+    dataset_path: &std::path::Path,
+    writer: &mut impl std::io::Write,
+) {
+    let dataset = match std::fs::read(dataset_path) {
+        Ok(d) if d.len() >= 16 => d,
+        Ok(_) => {
+            writeln!(writer, "[DEBUG] Dataset too short (< 16 bytes)").unwrap();
+            return;
+        }
+        Err(e) => {
+            writeln!(
+                writer,
+                "[DEBUG] Could not read {}: {e}",
+                dataset_path.display()
+            )
+            .unwrap();
+            return;
+        }
+    };
+
+    bot.reset_history();
+
+    let end = dataset.len() - 8;
+    let mut inputs = input_window_to_bits([
+        dataset[0], dataset[1], dataset[2], dataset[3], dataset[4], dataset[5], dataset[6],
+        dataset[7],
+    ]);
+
+    let mut total_err: u32 = 0;
+    let mut windows: u32 = 0;
+    let mut exact_hits: u32 = 0;
+
+    writeln!(
+        writer,
+        "\n[DEBUG] Evaluating {} ({} bytes)",
+        dataset_path.display(),
+        dataset.len()
+    )
+    .unwrap();
+    writeln!(writer, "WIN | INPUT      | EXP  | GOT  | ERR (c0/c1)").unwrap();
+    writeln!(writer, "----+------------+------+------+------------").unwrap();
+
+    let mut i = 8;
+    while i <= end {
+        let w = &dataset[i..i + 8];
+        let expected = input_window_to_bits([w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7]]);
+
+        let out = bot.full_forward(inputs);
+        let diff = out ^ expected[0];
+        let err_c0 = (diff as u32).count_ones();
+        let err_c1 = ((diff >> 32) as u32).count_ones();
+        let win_err = err_c0 + err_c1;
+
+        total_err += win_err;
+        windows += 1;
+        if win_err == 0 {
+            exact_hits += 1;
+        }
+
+        let [i0, i1] = bits_to_chars(inputs[0]);
+        let [i2, i3] = bits_to_chars(inputs[1]);
+        let [i4, i5] = bits_to_chars(inputs[2]);
+        let [i6, i7] = bits_to_chars(inputs[3]);
+        let [e0, e1] = bits_to_chars(expected[0]);
+        let [o0, o1] = bits_to_chars(out);
+
+        let mark = if win_err == 0 { "OK" } else { "MISS" };
+
+        writeln!(
+            writer,
+            "{:3} | '{}{}{}{}{}{}{}{}' | '{}{}' | '{}{}' | {:2} ({:2}/{:2}) {}",
+            windows - 1,
+            printable_char(i0),
+            printable_char(i1),
+            printable_char(i2),
+            printable_char(i3),
+            printable_char(i4),
+            printable_char(i5),
+            printable_char(i6),
+            printable_char(i7),
+            printable_char(e0),
+            printable_char(e1),
+            printable_char(o0),
+            printable_char(o1),
+            win_err,
+            err_c0,
+            err_c1,
+            mark
+        )
+        .unwrap();
+
+        inputs = expected;
+        i += 8;
+    }
+
+    writeln!(
+        writer,
+        "[DEBUG] Total err: {} | Exact windows: {}/{} | Avg err/win: {:.2}\n",
+        total_err,
+        exact_hits,
+        windows,
+        total_err as f64 / windows.max(1) as f64
+    )
+    .unwrap();
+
+    bot.reset_history();
 }
 
 pub fn main() {
     use std::io::{self, BufRead, Write};
 
     let mut bot: Box<NueralNet> =
-        NueralNet::load(std::path::Path::new("../champions/best_net.bin"))
+        NueralNet::load(std::path::Path::new("../champions/maleficarum.bin"))
             .expect("Failed to load saved net!");
 
     let stdin = io::stdin();
     let stdout = io::stdout();
     let mut reader = stdin.lock();
     let mut writer = stdout.lock();
+
+    debug_eval_dataset(
+        &mut bot,
+        std::path::Path::new("../datasets/shiplog.txt"),
+        &mut writer,
+    );
+
+    writeln!(writer, "\n[SYS] CHAT ready (type 'quit' to exit)").unwrap();
 
     let mut line = String::with_capacity(128);
     const GEN_STEPS: usize = 16;
