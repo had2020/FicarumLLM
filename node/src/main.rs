@@ -217,12 +217,61 @@ pub fn main() {
 
         let end = dataset.len() - 8;
 
-        for _gen in 0..2048 {
-            std::thread::scope(|s| {
-                for pair in champions.chunks_exact_mut(2) {
-                    let data = &dataset;
+        loop {
+            for _gen in 0..2048 {
+                std::thread::scope(|s| {
+                    for pair in champions.chunks_exact_mut(2) {
+                        let data = &dataset;
 
-                    s.spawn(move || {
+                        s.spawn(move || {
+                            let mut net0 = pair[0];
+                            let mut net1 = pair[1];
+                            let mut net0_err: u32 = 0;
+                            let mut net1_err: u32 = 0;
+
+                            let mut inputs: [u64; 4] = input_window_to_bits([
+                                data[0], data[1], data[2], data[3], data[4], data[5], data[6],
+                                data[7],
+                            ]);
+
+                            let mut i = 8;
+                            while i <= end {
+                                let w = &data[i..i + 8];
+                                let expected: [u64; 4] = input_window_to_bits([
+                                    w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7],
+                                ]);
+
+                                let out0: u64 = net0.full_forward(inputs);
+                                let out1: u64 = net1.full_forward(inputs);
+
+                                net0_err += (out0 ^ expected[0]).count_ones();
+                                net1_err += (out1 ^ expected[0]).count_ones();
+
+                                inputs = expected;
+                                i += 8;
+                            }
+
+                            let (mut winner, winner_err) = if net0_err < net1_err {
+                                (net0, net0_err)
+                            } else {
+                                (net1, net1_err)
+                            };
+
+                            pair[0] = winner;
+                            let mutation_rate = (winner_err >> 2).max(1) as u64;
+                            winner.full_mutate(random(), mutation_rate);
+                            pair[1] = winner;
+                        });
+                    }
+                });
+            }
+            // final
+            let (best_err, best_idx) = std::thread::scope(|s| {
+                let mut handles = Vec::with_capacity(num_threads);
+
+                for (pair_idx, pair) in champions.chunks_exact(2).enumerate() {
+                    let data = &dataset;
+                    handles.push(s.spawn(move || {
                         let mut net0 = pair[0];
                         let mut net1 = pair[1];
                         let mut net0_err: u32 = 0;
@@ -249,72 +298,26 @@ pub fn main() {
                             i += 8;
                         }
 
-                        let (mut winner, winner_err) = if net0_err < net1_err {
-                            (net0, net0_err)
+                        let base = pair_idx * 2;
+                        if net0_err < net1_err {
+                            (net0_err, base)
                         } else {
-                            (net1, net1_err)
-                        };
-
-                        pair[0] = winner;
-                        let mutation_rate = (winner_err >> 2).max(1) as u64;
-                        winner.full_mutate(random(), mutation_rate);
-                        pair[1] = winner;
-                    });
+                            (net1_err, base + 1)
+                        }
+                    }));
                 }
+
+                handles
+                    .into_iter()
+                    .map(|h| h.join().unwrap())
+                    .min_by_key(|&(err, _)| err)
+                    .unwrap()
             });
+
+            let best_net = champions[best_idx];
+            // Can't read logs at 3 am!
+            best_net.send_tcp(&manager_ip_addr).unwrap_or_default();
         }
-
-        // final
-        let (best_err, best_idx) = std::thread::scope(|s| {
-            let mut handles = Vec::with_capacity(num_threads);
-
-            for (pair_idx, pair) in champions.chunks_exact(2).enumerate() {
-                let data = &dataset;
-                handles.push(s.spawn(move || {
-                    let mut net0 = pair[0];
-                    let mut net1 = pair[1];
-                    let mut net0_err: u32 = 0;
-                    let mut net1_err: u32 = 0;
-
-                    let mut inputs: [u64; 4] = input_window_to_bits([
-                        data[0], data[1], data[2], data[3], data[4], data[5], data[6], data[7],
-                    ]);
-
-                    let mut i = 8;
-                    while i <= end {
-                        let w = &data[i..i + 8];
-                        let expected: [u64; 4] =
-                            input_window_to_bits([w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7]]);
-
-                        let out0: u64 = net0.full_forward(inputs);
-                        let out1: u64 = net1.full_forward(inputs);
-
-                        net0_err += (out0 ^ expected[0]).count_ones();
-                        net1_err += (out1 ^ expected[0]).count_ones();
-
-                        inputs = expected;
-                        i += 8;
-                    }
-
-                    let base = pair_idx * 2;
-                    if net0_err < net1_err {
-                        (net0_err, base)
-                    } else {
-                        (net1_err, base + 1)
-                    }
-                }));
-            }
-
-            handles
-                .into_iter()
-                .map(|h| h.join().unwrap())
-                .min_by_key(|&(err, _)| err)
-                .unwrap()
-        });
-
-        let best_net = champions[best_idx];
-        // Can't read logs at 3 am!
-        best_net.send_tcp(&manager_ip_addr).unwrap_or_default();
 
         /*
         let w: [u8; 8] = dataset[..8].try_into().unwrap();
