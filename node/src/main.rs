@@ -352,11 +352,33 @@ pub fn main() {
         let mut arena: Vec<NueralNet> = Vec::with_capacity(arena_size);
         let mut arena_errs: Vec<u32> = vec![u32::MAX; arena_size];
 
+        println!(
+            "[MANAGER] Starting up | bind={} | arena_size={} | dataset_len={} | eval_end={}",
+            bind_addr,
+            arena_size,
+            dataset.len(),
+            end
+        );
+
         while arena.len() < arena_size {
+            println!(
+                "[SEED] Waiting on {} for net {}/{}...",
+                bind_addr,
+                arena.len() + 1,
+                arena_size
+            );
+            let t0 = std::time::Instant::now();
             let net =
                 *NueralNet::recv_tcp(&bind_addr).expect("Failed to receive champion over TCP!");
+            let dt = t0.elapsed();
             arena.push(net);
-            println!("Seeded arena {}/{}", arena.len(), arena_size);
+            println!(
+                "[SEED] Received net {}/{} in {:?} (arena_len={})",
+                arena.len(),
+                arena_size,
+                dt,
+                arena.len()
+            );
         }
 
         let eval_net = |net: &mut NueralNet| -> u32 {
@@ -379,6 +401,11 @@ pub fn main() {
             err
         };
 
+        println!(
+            "[EVAL] Running initial arena evaluation across {} threads...",
+            arena_size / 2
+        );
+        let init_t0 = std::time::Instant::now();
         let initial_errs = std::thread::scope(|s| {
             let mut handles = Vec::with_capacity(arena_size / 2);
             for (pair_idx, pair) in arena.chunks_exact_mut(2).enumerate() {
@@ -415,20 +442,56 @@ pub fn main() {
         for (base, e0, e1) in initial_errs {
             arena_errs[base] = e0;
             arena_errs[base + 1] = e1;
+            println!(
+                "[EVAL] Pair slots [{}, {}] -> errs=({}, {})",
+                base,
+                base + 1,
+                e0,
+                e1
+            );
         }
+        println!(
+            "[EVAL] Initial eval complete in {:?} | arena_errs={:?}",
+            init_t0.elapsed(),
+            arena_errs
+        );
 
         let mut global_best_err = u32::MAX;
+        let mut recv_count: u64 = 0;
+        let mut err_count: u64 = 0;
+        let mut accepted_count: u64 = 0;
+        let mut rejected_count: u64 = 0;
 
         loop {
+            println!(
+                "[RECV] Listening on {} (ok={} err={} accepted={} rejected={} best={})...",
+                bind_addr, recv_count, err_count, accepted_count, rejected_count, global_best_err
+            );
+            let recv_t0 = std::time::Instant::now();
             let mut challenger = match NueralNet::recv_tcp(&bind_addr) {
-                Ok(b) => *b,
+                Ok(b) => {
+                    recv_count += 1;
+                    println!(
+                        "[RECV] #{} received OK in {:?}",
+                        recv_count,
+                        recv_t0.elapsed()
+                    );
+                    *b
+                }
                 Err(e) => {
-                    eprintln!("recv_tcp error: {e}");
+                    err_count += 1;
+                    eprintln!(
+                        "[RECV] ERROR #{} after {:?}: {e}",
+                        err_count,
+                        recv_t0.elapsed()
+                    );
                     continue;
                 }
             };
 
+            let eval_t0 = std::time::Instant::now();
             let challenger_err = eval_net(&mut challenger);
+            let eval_dt = eval_t0.elapsed();
 
             let mut best_idx = 0;
             let mut worst_idx = 0;
@@ -441,16 +504,44 @@ pub fn main() {
                 }
             }
 
+            println!(
+                "[CHALLENGER #{}] err={} (eval {:?}) | arena best=[{}]:{} worst=[{}]:{}",
+                recv_count,
+                challenger_err,
+                eval_dt,
+                best_idx,
+                arena_errs[best_idx],
+                worst_idx,
+                arena_errs[worst_idx]
+            );
+
             if challenger_err < arena_errs[worst_idx] {
+                let old_worst = arena_errs[worst_idx];
                 arena[worst_idx] = challenger;
                 arena_errs[worst_idx] = challenger_err;
+                accepted_count += 1;
+
+                println!(
+                    "[ARENA] ACCEPTED #{} into slot {} ({} -> {})",
+                    recv_count, worst_idx, old_worst, challenger_err
+                );
 
                 if challenger_err < arena_errs[best_idx] {
+                    println!(
+                        "[ARENA] Challenger #{} beat arena best! slot {} ({}) -> slot {} ({})",
+                        recv_count, best_idx, arena_errs[best_idx], worst_idx, challenger_err
+                    );
                     best_idx = worst_idx;
                 }
+            } else {
+                rejected_count += 1;
+                println!(
+                    "[ARENA] REJECTED #{} (err={} >= worst={})",
+                    recv_count, challenger_err, arena_errs[worst_idx]
+                );
             }
 
-            let (new_worst_idx, _) = arena_errs
+            let (new_worst_idx, &new_worst_err) = arena_errs
                 .iter()
                 .enumerate()
                 .max_by_key(|&(_, &e)| e)
@@ -459,9 +550,23 @@ pub fn main() {
             if new_worst_idx != best_idx {
                 arena[new_worst_idx] = arena[best_idx];
                 arena_errs[new_worst_idx] = arena_errs[best_idx];
+                println!(
+                    "[ELITISM] Overwrote worst slot {} (err={}) with best slot {} (err={})",
+                    new_worst_idx, new_worst_err, best_idx, arena_errs[best_idx]
+                );
+            } else {
+                println!(
+                    "[ELITISM] Skipped (all slots tied at err={})",
+                    arena_errs[best_idx]
+                );
             }
 
             let cur_best_err = arena_errs[best_idx];
+            println!(
+                "[ARENA] Post-update errs={:?} | cur_best={} (global_best={})",
+                arena_errs, cur_best_err, global_best_err
+            );
+
             if cur_best_err < global_best_err {
                 global_best_err = cur_best_err;
                 let mut best_net = arena[best_idx];
@@ -479,14 +584,19 @@ pub fn main() {
                 let [e0, e1] = bits_to_chars(first_expected);
                 let [o0, o1] = bits_to_chars(best_out);
 
-                println!("--- NEW CHAMPION ---");
+                println!("--- NEW CHAMPION (recv #{}) ---", recv_count);
                 println!("Input:    {i0}{i1}{i2}{i3}{i4}{i5}{i6}{i7}");
                 println!("Expected: {e0}{e1}");
                 println!("Output:   {o0}{o1} (total dataset err: {global_best_err})");
 
+                let save_t0 = std::time::Instant::now();
                 best_net
                     .save(std::path::Path::new("../champions/maleficarum.bin"))
                     .expect("Failed to write best net!");
+                println!(
+                    "[SAVE] Wrote ../champions/maleficarum.bin in {:?}",
+                    save_t0.elapsed()
+                );
             }
         }
     }
