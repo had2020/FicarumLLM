@@ -229,7 +229,7 @@ pub fn main() {
         let end = dataset.len() - 8;
 
         loop {
-            for _gen in 0..100 {
+            for _gen in 0..1000 {
                 std::thread::scope(|s| {
                     for pair in champions.chunks_exact_mut(2) {
                         let data = &dataset;
