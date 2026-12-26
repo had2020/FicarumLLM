@@ -20,19 +20,24 @@ fn byte_to_bits_u32(byte: u8) -> u32 {
     if valid { mask } else { 0 }
 }
 
-/*
-fn char_to_bits_u32(ch: char) -> u32 {
-    let b = (ch as u8) & !0x20;
-    let idx = b.wrapping_sub(b'A');
-    let valid = ((ch as u32) < 128) & (idx < 26);
+fn bits_u32_to_byte(bits: u32) -> u8 {
+    let count = bits.count_ones() as u8;
+    if count == 0 { 0 } else { (b'A' - 1) + count }
+}
 
-    let shift = idx.wrapping_add(1) & 31;
-    let mask = (1u32 << shift).wrapping_sub(1);
+pub fn bits_to_chars(packed: u64) -> [char; 2] {
+    let c0 = bits_u32_to_byte(packed as u32) as char;
+    let c1 = bits_u32_to_byte((packed >> 32) as u32) as char;
+    [c0, c1]
+}
 
-    if valid { mask } else { 0 }
-}*/
+pub fn bits_to_bytes(packed: u64) -> [u8; 2] {
+    [
+        bits_u32_to_byte(packed as u32),
+        bits_u32_to_byte((packed >> 32) as u32),
+    ]
+}
 
-#[inline(always)]
 pub fn input_window_to_bits(ch_buf: [u8; 8]) -> [u64; 4] {
     let c0 = byte_to_bits_u32(ch_buf[0]) as u64;
     let c1 = byte_to_bits_u32(ch_buf[1]) as u64;
@@ -175,62 +180,139 @@ impl NueralNet {
     }
 }
 
-fn main() {
+pub fn main() {
     let dataset: Vec<u8> = std::fs::read(std::path::Path::new("../datasets/shiplog.txt"))
         .expect("Failed to read dataset!");
 
-    let mut champions: Vec<NueralNet> = Vec::new();
+    if dataset.len() < 16 {
+        return;
+    }
 
     let num_threads = std::thread::available_parallelism()
         .map(|n| n.get())
         .unwrap_or(4);
 
+    let mut champions: Vec<NueralNet> = Vec::with_capacity(num_threads * 2);
     for _ in 0..num_threads * 2 {
         champions.push(NueralNet::new(random()));
     }
 
-    // TODO! parrellize with multi-threading
-    let mut chap_ptr = 0_usize;
-    for _ in 0..num_threads {
-        let mut net0 = champions[chap_ptr];
-        let mut net1 = champions[chap_ptr + 1];
-        let mut net0_score = 0;
-        let mut net1_score = 0;
-        let mut net0_err = 0;
-        let mut net1_err = 0;
+    let end = dataset.len() - 8;
 
-        let mut i = 0;
-        let end = dataset.len().saturating_sub(15);
-        while i < end {
-            let w = &dataset[i..i + 16];
+    for _gen in 0..100 {
+        std::thread::scope(|s| {
+            for pair in champions.chunks_exact_mut(2) {
+                let data = &dataset;
 
-            let inputs: [u64; 4] =
-                input_window_to_bits([w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7]]);
-            let expected: [u64; 4] =
-                input_window_to_bits([w[8], w[9], w[10], w[11], w[12], w[13], w[14], w[15]]);
+                s.spawn(move || {
+                    let mut net0 = pair[0];
+                    let mut net1 = pair[1];
+                    let mut net0_err: u32 = 0;
+                    let mut net1_err: u32 = 0;
 
-            i += 8;
-            let out0: u64 = net0.full_forward(inputs);
-            let out1: u64 = net1.full_forward(inputs);
+                    let mut inputs: [u64; 4] = input_window_to_bits([
+                        data[0], data[1], data[2], data[3], data[4], data[5], data[6], data[7],
+                    ]);
 
-            let out0_matches = (!(out0 ^ expected[0])).count_ones();
-            let out1_matches = (!(out1 ^ expected[0])).count_ones();
-            net0_err += (out0 ^ expected[0]).count_ones();
-            net1_err += (out1 ^ expected[0]).count_ones();
-            net0_score += out0_matches;
-            net1_score += out1_matches;
-        }
+                    let mut i = 8;
+                    while i <= end {
+                        let w = &data[i..i + 8];
+                        let expected: [u64; 4] =
+                            input_window_to_bits([w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7]]);
 
-        chap_ptr += 2;
+                        let out0: u64 = net0.full_forward(inputs);
+                        let out1: u64 = net1.full_forward(inputs);
 
-        if net0_score > net1_score {
-            champions[chap_ptr] = net0;
-            net0.full_mutate(random(), 10);
-            champions[chap_ptr + 1] = net0;
-        } else {
-            champions[chap_ptr] = net1;
-            net1.full_mutate(random(), 10);
-            champions[chap_ptr + 1] = net1;
-        }
+                        net0_err += (out0 ^ expected[0]).count_ones();
+                        net1_err += (out1 ^ expected[0]).count_ones();
+
+                        inputs = expected;
+                        i += 8;
+                    }
+
+                    let (mut winner, winner_err) = if net0_err < net1_err {
+                        (net0, net0_err)
+                    } else {
+                        (net1, net1_err)
+                    };
+
+                    pair[0] = winner;
+                    let mutation_rate = (winner_err >> 2).max(1) as u64;
+                    winner.full_mutate(random(), mutation_rate);
+                    pair[1] = winner;
+                });
+            }
+        });
     }
+
+    // final
+    let (best_err, best_idx) = std::thread::scope(|s| {
+        let mut handles = Vec::with_capacity(num_threads);
+
+        for (pair_idx, pair) in champions.chunks_exact(2).enumerate() {
+            let data = &dataset;
+            handles.push(s.spawn(move || {
+                let mut net0 = pair[0];
+                let mut net1 = pair[1];
+                let mut net0_err: u32 = 0;
+                let mut net1_err: u32 = 0;
+
+                let mut inputs: [u64; 4] = input_window_to_bits([
+                    data[0], data[1], data[2], data[3], data[4], data[5], data[6], data[7],
+                ]);
+
+                let mut i = 8;
+                while i <= end {
+                    let w = &data[i..i + 8];
+                    let expected: [u64; 4] =
+                        input_window_to_bits([w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7]]);
+
+                    let out0: u64 = net0.full_forward(inputs);
+                    let out1: u64 = net1.full_forward(inputs);
+
+                    net0_err += (out0 ^ expected[0]).count_ones();
+                    net1_err += (out1 ^ expected[0]).count_ones();
+
+                    inputs = expected;
+                    i += 8;
+                }
+
+                let base = pair_idx * 2;
+                if net0_err < net1_err {
+                    (net0_err, base)
+                } else {
+                    (net1_err, base + 1)
+                }
+            }));
+        }
+
+        handles
+            .into_iter()
+            .map(|h| h.join().unwrap())
+            .min_by_key(|&(err, _)| err)
+            .unwrap()
+    });
+
+    let mut best_net = champions[best_idx];
+
+    let w: [u8; 8] = dataset[..8].try_into().unwrap();
+    let first_inputs = input_window_to_bits(w);
+    let first_expected: u64 =
+        (byte_to_bits_u32(dataset[8]) as u64) | ((byte_to_bits_u32(dataset[9]) as u64) << 32);
+    let best_out = best_net.full_forward(first_inputs);
+
+    let [i0, i1] = bits_to_chars(first_inputs[0]);
+    let [i2, i3] = bits_to_chars(first_inputs[1]);
+    let [i4, i5] = bits_to_chars(first_inputs[2]);
+    let [i6, i7] = bits_to_chars(first_inputs[3]);
+    let [e0, e1] = bits_to_chars(first_expected);
+    let [o0, o1] = bits_to_chars(best_out);
+
+    println!("Input:    {i0}{i1}{i2}{i3}{i4}{i5}{i6}{i7}");
+    println!("Expected: {e0}{e1}");
+    println!("Output:   {o0}{o1} (total dataset err: {best_err})");
+
+    best_net
+        .save(std::path::Path::new("../champions/maleficarum.bin"))
+        .expect("Failed to write best net!");
 }
