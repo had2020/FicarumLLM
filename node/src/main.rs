@@ -207,11 +207,11 @@ pub fn main() {
         champions.push(NueralNet::new(random()));
     }
 
-    print!("Manager or Worker: ");
+    println!("Manager or Worker: ");
     let cli_input = input();
     println!();
     if cli_input.eq_ignore_ascii_case("Worker") {
-        print!("Manager IP addr: ");
+        println!("Manager IP addr: ");
         let manager_ip_addr: String = input();
 
         let end = dataset.len() - 8;
@@ -338,7 +338,7 @@ pub fn main() {
             .expect("Failed to write best net!");*/
     } else {
         // Manager
-        print!("Bind addr (e.g. 0.0.0.0:7878): ");
+        println!("Bind addr (e.g. 0.0.0.0:7878): ");
         let bind_addr: String = input();
         println!("\nlan IP: {}", get_lan_ip().expect("Lan ip fetch failed!"));
         let target_count = num_threads * 2;
