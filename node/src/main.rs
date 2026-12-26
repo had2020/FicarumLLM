@@ -7,33 +7,77 @@ use krak_net_ml::{
 };
 use rand::random;
 
+const NUM_SYMS: usize = 29;
+
+const fn make_embeddings() -> [u32; NUM_SYMS] {
+    let mut table = [0u32; NUM_SYMS];
+    let mut state: u64 = 1234567890123456789;
+    let mut sym = 0;
+
+    while sym < NUM_SYMS {
+        let mut bits: u32 = 0b0000_0000_0000_0000_1111_1111_1111_1111;
+        let mut i: u32 = 31;
+        while i > 0 {
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            let j = ((state >> 32) as u32) % (i + 1);
+
+            let bi = (bits >> i) & 1;
+            let bj = (bits >> j) & 1;
+            let diff = bi ^ bj;
+            bits ^= (diff << i) | (diff << j);
+
+            i -= 1;
+        }
+        table[sym] = bits;
+        sym += 1;
+    }
+
+    table
+}
+
+const CHAR_EMBEDDINGS: [u32; NUM_SYMS] = make_embeddings();
+
 #[inline(always)]
 fn byte_to_bits_u32(byte: u8) -> u32 {
-    let b = byte & !0x20;
+    let b = byte & !0b0010_0000;
     let idx = b.wrapping_sub(b'A');
-    let is_alpha = (byte < 128) & (idx < 26);
-    let is_space = byte == b' ';
-
-    let shift = if is_alpha {
-        idx.wrapping_add(1)
-    } else if is_space {
+    let sym = if (byte < 128) & (idx < 26) {
+        idx as usize
+    } else if byte == b' ' {
+        26
+    } else if byte == b'.' {
         27
     } else {
-        0
+        28
     };
-
-    1u32.wrapping_shl(shift as u32).wrapping_sub(1)
+    CHAR_EMBEDDINGS[sym]
 }
 
 #[inline(always)]
 fn bits_u32_to_byte(bits: u32) -> u8 {
-    let count = bits.count_ones() as u8;
-    if count == 0 {
-        0
-    } else if count == 27 {
+    let mut best_sym = 28usize;
+    let mut best_dist = u32::MAX;
+    let mut sym = 0;
+
+    while sym < NUM_SYMS {
+        let d = (bits ^ CHAR_EMBEDDINGS[sym]).count_ones();
+        if d < best_dist {
+            best_dist = d;
+            best_sym = sym;
+        }
+        sym += 1;
+    }
+
+    if best_sym < 26 {
+        b'A' + best_sym as u8
+    } else if best_sym == 26 {
         b' '
+    } else if best_sym == 27 {
+        b'.'
     } else {
-        (b'A' - 1).wrapping_add(count)
+        b'?'
     }
 }
 
@@ -129,13 +173,8 @@ impl NueralNet {
         let mut buf0_1024 = [0_u64; 16];
         let mut buf0_64 = [0_u64; 1];
 
-        //let pop = |s: &[u64]| -> u32 { s.iter().map(|w| w.count_ones()).sum() };
-
-        // println!("in : n0={} pop={}/256", inputs[0] & 1, pop(&inputs));
-
         // l0: 256 -> 256
         self.l0.forward(&inputs, &mut buf0_256);
-        // println!("l0 : n0={} pop={}/256", buf0_256[0] & 1, pop(&buf0_256));
         for i in 0..4 {
             buf0_256[i] ^= inputs[i];
         }
@@ -148,7 +187,6 @@ impl NueralNet {
         // l1: 256 -> 512
         self.l1
             .forward(&buf0_256, &self.l1_hist[..self.l1_len], &mut buf0_512);
-        //println!("l1 : n0={} pop={}/512", buf0_512[0] & 1, pop(&buf0_512));
         for i in 0..8 {
             buf0_512[i] ^= skip_256[i & 3];
         }
@@ -156,28 +194,24 @@ impl NueralNet {
 
         // l2: 512 -> 1024
         self.l2.forward(&buf0_512, &mut buf0_1024);
-        //println!("l2 : n0={} pop={}/1024", buf0_1024[0] & 1, pop(&buf0_1024));
         for i in 0..16 {
             buf0_1024[i] ^= skip_512[i & 7];
         }
 
         // l3: 1024 -> 512
         self.l3.forward(&buf0_1024, &mut buf0_512);
-        //println!("l3 : n0={} pop={}/512", buf0_512[0] & 1, pop(&buf0_512));
         for i in 0..8 {
             buf0_512[i] ^= skip_512[i];
         }
 
         // l4: 512 -> 256
         self.l4.forward(&buf0_512, &mut buf0_256);
-        //println!("l4 : n0={} pop={}/256", buf0_256[0] & 1, pop(&buf0_256));
         for i in 0..4 {
             buf0_256[i] ^= skip_256[i];
         }
 
         // l5: 256 -> 64
         self.l5.forward(&buf0_256, &mut buf0_64);
-        //println!("l5 : n0={} pop={}/64", buf0_64[0] & 1, pop(&buf0_64));
 
         buf0_64[0]
     }
@@ -190,6 +224,50 @@ impl NueralNet {
         self.l4.mutate(prng, mutation_rate);
         self.l5.mutate(prng, mutation_rate);
     }
+}
+
+#[inline(always)]
+fn eval_dataset(net: &mut NueralNet, data: &[u8], end: usize) -> u32 {
+    net.reset_history();
+    let mut err: u32 = 0;
+    let mut seen = [0u64; 32];
+    let mut seen_len: usize = 0;
+    let mut dups: u32 = 0;
+
+    let mut inputs: [u64; 4] = input_window_to_bits([
+        data[0], data[1], data[2], data[3], data[4], data[5], data[6], data[7],
+    ]);
+
+    let mut i = 8;
+    while i <= end {
+        let w = &data[i..i + 8];
+        let expected: [u64; 4] =
+            input_window_to_bits([w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7]]);
+        let out: u64 = net.full_forward(inputs);
+        err += (out ^ expected[0]).count_ones();
+
+        let mut is_dup = false;
+        let mut s = 0;
+        while s < seen_len {
+            if (seen[s] ^ out).count_ones() <= 4 {
+                is_dup = true;
+                break;
+            }
+            s += 1;
+        }
+        if is_dup {
+            dups += 1;
+        } else if seen_len < seen.len() {
+            seen[seen_len] = out;
+            seen_len += 1;
+        }
+
+        inputs = expected;
+        i += 8;
+    }
+
+    // Allow up to 2 legitimate repeats in the dataset before penalizing mode collapse
+    err + dups.saturating_sub(2) * 16
 }
 
 pub fn main() {
@@ -239,32 +317,8 @@ pub fn main() {
                         s.spawn(move || {
                             let mut net0 = pair[0];
                             let mut net1 = pair[1];
-                            net0.reset_history();
-                            net1.reset_history();
-                            let mut net0_err: u32 = 0;
-                            let mut net1_err: u32 = 0;
-
-                            let mut inputs: [u64; 4] = input_window_to_bits([
-                                data[0], data[1], data[2], data[3], data[4], data[5], data[6],
-                                data[7],
-                            ]);
-
-                            let mut i = 8;
-                            while i <= end {
-                                let w = &data[i..i + 8];
-                                let expected: [u64; 4] = input_window_to_bits([
-                                    w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7],
-                                ]);
-
-                                let out0: u64 = net0.full_forward(inputs);
-                                let out1: u64 = net1.full_forward(inputs);
-
-                                net0_err += (out0 ^ expected[0]).count_ones();
-                                net1_err += (out1 ^ expected[0]).count_ones();
-
-                                inputs = expected;
-                                i += 8;
-                            }
+                            let net0_err = eval_dataset(&mut net0, data, end);
+                            let net1_err = eval_dataset(&mut net1, data, end);
 
                             let (mut winner, winner_err) = if net0_err < net1_err {
                                 (net0, net0_err)
@@ -273,7 +327,7 @@ pub fn main() {
                             };
 
                             pair[0] = winner;
-                            let mutation_rate = (winner_err >> 2).max(1) as u64;
+                            let mutation_rate = (winner_err >> 3).max(1) as u64;
                             winner.full_mutate(random(), mutation_rate);
                             pair[1] = winner;
                         });
@@ -281,7 +335,6 @@ pub fn main() {
                 });
             }
 
-            // final
             let (best_err, best_idx) = std::thread::scope(|s| {
                 let mut handles = Vec::with_capacity(num_threads);
 
@@ -290,31 +343,8 @@ pub fn main() {
                     handles.push(s.spawn(move || {
                         let mut net0 = pair[0];
                         let mut net1 = pair[1];
-                        net0.reset_history();
-                        net1.reset_history();
-                        let mut net0_err: u32 = 0;
-                        let mut net1_err: u32 = 0;
-
-                        let mut inputs: [u64; 4] = input_window_to_bits([
-                            data[0], data[1], data[2], data[3], data[4], data[5], data[6], data[7],
-                        ]);
-
-                        let mut i = 8;
-                        while i <= end {
-                            let w = &data[i..i + 8];
-                            let expected: [u64; 4] = input_window_to_bits([
-                                w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7],
-                            ]);
-
-                            let out0: u64 = net0.full_forward(inputs);
-                            let out1: u64 = net1.full_forward(inputs);
-
-                            net0_err += (out0 ^ expected[0]).count_ones();
-                            net1_err += (out1 ^ expected[0]).count_ones();
-
-                            inputs = expected;
-                            i += 8;
-                        }
+                        let net0_err = eval_dataset(&mut net0, data, end);
+                        let net1_err = eval_dataset(&mut net1, data, end);
 
                         let base = pair_idx * 2;
                         if net0_err < net1_err {
@@ -360,7 +390,6 @@ pub fn main() {
             end
         );
 
-        // Load super champion from disk if present
         match NueralNet::load(champion_path) {
             Ok(super_champ) => {
                 arena.push(*super_champ);
@@ -408,26 +437,6 @@ pub fn main() {
             }
         }
 
-        let eval_net = |net: &mut NueralNet| -> u32 {
-            let mut err: u32 = 0;
-            let mut inputs: [u64; 4] = input_window_to_bits([
-                dataset[0], dataset[1], dataset[2], dataset[3], dataset[4], dataset[5], dataset[6],
-                dataset[7],
-            ]);
-
-            let mut i = 8;
-            while i <= end {
-                let w = &dataset[i..i + 8];
-                let expected: [u64; 4] =
-                    input_window_to_bits([w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7]]);
-                let out: u64 = net.full_forward(inputs);
-                err += (out ^ expected[0]).count_ones();
-                inputs = expected;
-                i += 8;
-            }
-            err
-        };
-
         println!(
             "[EVAL] Running initial arena evaluation across {} threads...",
             arena_size / 2
@@ -440,23 +449,8 @@ pub fn main() {
                 handles.push(s.spawn(move || {
                     let mut net0 = pair[0];
                     let mut net1 = pair[1];
-                    let mut e0: u32 = 0;
-                    let mut e1: u32 = 0;
-
-                    let mut inputs: [u64; 4] = input_window_to_bits([
-                        data[0], data[1], data[2], data[3], data[4], data[5], data[6], data[7],
-                    ]);
-
-                    let mut i = 8;
-                    while i <= end {
-                        let w = &data[i..i + 8];
-                        let expected: [u64; 4] =
-                            input_window_to_bits([w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7]]);
-                        e0 += (net0.full_forward(inputs) ^ expected[0]).count_ones();
-                        e1 += (net1.full_forward(inputs) ^ expected[0]).count_ones();
-                        inputs = expected;
-                        i += 8;
-                    }
+                    let e0 = eval_dataset(&mut net0, data, end);
+                    let e1 = eval_dataset(&mut net1, data, end);
                     (pair_idx * 2, e0, e1)
                 }));
             }
@@ -517,7 +511,7 @@ pub fn main() {
             };
 
             let eval_t0 = std::time::Instant::now();
-            let challenger_err = eval_net(&mut challenger);
+            let challenger_err = eval_dataset(&mut challenger, &dataset, end);
             let eval_dt = eval_t0.elapsed();
 
             let mut best_idx = 0;
@@ -542,11 +536,13 @@ pub fn main() {
                 arena_errs[worst_idx]
             );
 
+            let mut accepted = false;
             if challenger_err < arena_errs[worst_idx] {
                 let old_worst = arena_errs[worst_idx];
                 arena[worst_idx] = challenger;
                 arena_errs[worst_idx] = challenger_err;
                 accepted_count += 1;
+                accepted = true;
 
                 println!(
                     "[ARENA] ACCEPTED #{} into slot {} ({} -> {})",
@@ -568,24 +564,21 @@ pub fn main() {
                 );
             }
 
-            let (new_worst_idx, &new_worst_err) = arena_errs
-                .iter()
-                .enumerate()
-                .max_by_key(|&(_, &e)| e)
-                .unwrap();
+            if accepted {
+                let (new_worst_idx, &new_worst_err) = arena_errs
+                    .iter()
+                    .enumerate()
+                    .max_by_key(|&(_, &e)| e)
+                    .unwrap();
 
-            if new_worst_idx != best_idx {
-                arena[new_worst_idx] = arena[best_idx];
-                arena_errs[new_worst_idx] = arena_errs[best_idx];
-                println!(
-                    "[ELITISM] Overwrote worst slot {} (err={}) with best slot {} (err={})",
-                    new_worst_idx, new_worst_err, best_idx, arena_errs[best_idx]
-                );
-            } else {
-                println!(
-                    "[ELITISM] Skipped (all slots tied at err={})",
-                    arena_errs[best_idx]
-                );
+                if new_worst_idx != best_idx {
+                    arena[new_worst_idx] = arena[best_idx];
+                    arena_errs[new_worst_idx] = arena_errs[best_idx];
+                    println!(
+                        "[ELITISM] Overwrote worst slot {} (err={}) with best slot {} (err={})",
+                        new_worst_idx, new_worst_err, best_idx, arena_errs[best_idx]
+                    );
+                }
             }
 
             let cur_best_err = arena_errs[best_idx];
@@ -597,6 +590,7 @@ pub fn main() {
             if cur_best_err < global_best_err {
                 global_best_err = cur_best_err;
                 let mut best_net = arena[best_idx];
+                best_net.reset_history();
 
                 let w: [u8; 8] = dataset[..8].try_into().unwrap();
                 let first_inputs = input_window_to_bits(w);
