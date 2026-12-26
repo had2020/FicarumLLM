@@ -1,0 +1,8 @@
+[package]
+name = "experiment"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+krak_net_ml = { git = "https://github.com/had2020/KrakNetML.git" }
+rand = "0.10.5"

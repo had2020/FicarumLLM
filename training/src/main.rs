@@ -334,7 +334,8 @@ fn main() {
     let mut ws = Workspace::new();
     let tokens: [u64; 16] = [0; 16]; // input
 
-    let logits = network.full_forward(&tokens, &mut ws);
+    let logits: [u64; 4] = network.full_forward(&tokens, &mut ws);
+    println!("{:?}", logits[0]);
 
 
     println!("Tokenizing dataset...");
