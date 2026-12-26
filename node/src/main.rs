@@ -191,6 +191,7 @@ impl NueralNet {
 }
 
 pub fn main() {
+    let champion_path = std::path::Path::new("../champions/maleficarum.bin");
     let dataset: Vec<u8> = std::fs::read(std::path::Path::new("../datasets/shiplog.txt"))
         .expect("Failed to read dataset!");
 
@@ -208,17 +209,27 @@ pub fn main() {
     }
 
     println!("Manager or Worker: ");
-    let cli_input = input();
+    let cli_input = input().trim().to_string();
     if cli_input.eq_ignore_ascii_case("Worker") {
-        println!("Manager IP addr: ");
-        let manager_ip_addr: String = input();
+        println!("Manager IP addr (e.g. 192.168.0.10:7878): ");
+        let manager_ip_addr: String = input().trim().to_string();
 
-        println!("Working..");
+        if let Ok(super_champ) = NueralNet::load(champion_path) {
+            champions[0] = *super_champ;
+            println!(
+                "[WORKER] Loaded super champion from {}",
+                champion_path.display()
+            );
+        } else {
+            println!("[WORKER] No saved champion found, starting fresh");
+        }
+
+        println!("Working.. sending to {}", manager_ip_addr);
 
         let end = dataset.len() - 8;
 
         loop {
-            for _gen in 0..2048 {
+            for _gen in 0..100 {
                 std::thread::scope(|s| {
                     for pair in champions.chunks_exact_mut(2) {
                         let data = &dataset;
@@ -265,6 +276,7 @@ pub fn main() {
                     }
                 });
             }
+
             // final
             let (best_err, best_idx) = std::thread::scope(|s| {
                 let mut handles = Vec::with_capacity(num_threads);
@@ -315,37 +327,16 @@ pub fn main() {
             });
 
             let best_net = champions[best_idx];
-            // Can't read logs at 3 am!
-            best_net.send_tcp(&manager_ip_addr).unwrap_or_default();
+            match best_net.send_tcp(&manager_ip_addr) {
+                Ok(()) => println!("[WORKER] sent! err={best_err} -> {manager_ip_addr}"),
+                Err(e) => eprintln!("[WORKER] send_tcp FAILED to {manager_ip_addr}: {e}"),
+            }
         }
-
-        /*
-        let w: [u8; 8] = dataset[..8].try_into().unwrap();
-        let first_inputs = input_window_to_bits(w);
-        let first_expected: u64 =
-            (byte_to_bits_u32(dataset[8]) as u64) | ((byte_to_bits_u32(dataset[9]) as u64) << 32);
-        let best_out = best_net.full_forward(first_inputs);
-
-        let [i0, i1] = bits_to_chars(first_inputs[0]);
-        let [i2, i3] = bits_to_chars(first_inputs[1]);
-        let [i4, i5] = bits_to_chars(first_inputs[2]);
-        let [i6, i7] = bits_to_chars(first_inputs[3]);
-        let [e0, e1] = bits_to_chars(first_expected);
-        let [o0, o1] = bits_to_chars(best_out);
-
-        println!("Input:    {i0}{i1}{i2}{i3}{i4}{i5}{i6}{i7}");
-        println!("Expected: {e0}{e1}");
-        println!("Output:   {o0}{o1} (total dataset err: {best_err})");
-
-        best_net
-            .save(std::path::Path::new("../champions/maleficarum.bin"))
-            .expect("Failed to write best net!");*/
     } else {
         // Manager
         println!("Bind addr (e.g. 0.0.0.0:7878): ");
-        let bind_addr: String = input();
+        let bind_addr: String = input().trim().to_string();
         println!("\nlan IP: {}", get_lan_ip().expect("Lan ip fetch failed!"));
-        let target_count = num_threads * 2;
         let end = dataset.len() - 8;
 
         let arena_size = (num_threads * 2).max(2);
@@ -353,32 +344,59 @@ pub fn main() {
         let mut arena_errs: Vec<u32> = vec![u32::MAX; arena_size];
 
         println!(
-            "[MANAGER] Starting up | bind={} | arena_size={} | dataset_len={} | eval_end={}",
+            "[MANAGER] Starting up | bind='{}' | arena_size={} | dataset_len={} | eval_end={}",
             bind_addr,
             arena_size,
             dataset.len(),
             end
         );
 
+        // Load super champion from disk if present
+        match NueralNet::load(champion_path) {
+            Ok(super_champ) => {
+                arena.push(*super_champ);
+                println!(
+                    "[SEED] Loaded super champion from {} ({}/{})",
+                    champion_path.display(),
+                    arena.len(),
+                    arena_size
+                );
+            }
+            Err(e) => {
+                println!(
+                    "[SEED] No super champion loaded from {} ({e})",
+                    champion_path.display()
+                );
+            }
+        }
+
         while arena.len() < arena_size {
             println!(
-                "[SEED] Waiting on {} for net {}/{}...",
+                "[SEED] Waiting on '{}' for net {}/{}...",
                 bind_addr,
                 arena.len() + 1,
                 arena_size
             );
             let t0 = std::time::Instant::now();
-            let net =
-                *NueralNet::recv_tcp(&bind_addr).expect("Failed to receive champion over TCP!");
-            let dt = t0.elapsed();
-            arena.push(net);
-            println!(
-                "[SEED] Received net {}/{} in {:?} (arena_len={})",
-                arena.len(),
-                arena_size,
-                dt,
-                arena.len()
-            );
+            match NueralNet::recv_tcp(&bind_addr) {
+                Ok(net) => {
+                    let dt = t0.elapsed();
+                    arena.push(*net);
+                    println!(
+                        "[SEED] Received net {}/{} in {:?} (arena_len={})",
+                        arena.len(),
+                        arena_size,
+                        dt,
+                        arena.len()
+                    );
+                }
+                Err(e) => {
+                    eprintln!(
+                        "[SEED] recv_tcp ERROR after {:?}: {e} (retrying...)",
+                        t0.elapsed()
+                    );
+                }
+            }
         }
 
         let eval_net = |net: &mut NueralNet| -> u32 {
@@ -464,7 +482,7 @@ pub fn main() {
 
         loop {
             println!(
-                "[RECV] Listening on {} (ok={} err={} accepted={} rejected={} best={})...",
+                "[RECV] Listening on '{}' (ok={} err={} accepted={} rejected={} best={})...",
                 bind_addr, recv_count, err_count, accepted_count, rejected_count, global_best_err
             );
             let recv_t0 = std::time::Instant::now();
@@ -591,10 +609,11 @@ pub fn main() {
 
                 let save_t0 = std::time::Instant::now();
                 best_net
-                    .save(std::path::Path::new("../champions/maleficarum.bin"))
+                    .save(champion_path)
                     .expect("Failed to write best net!");
                 println!(
-                    "[SAVE] Wrote ../champions/maleficarum.bin in {:?}",
+                    "[SAVE] Wrote {} in {:?}",
+                    champion_path.display(),
                     save_t0.elapsed()
                 );
             }
