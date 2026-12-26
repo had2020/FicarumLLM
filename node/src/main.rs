@@ -209,10 +209,11 @@ pub fn main() {
 
     println!("Manager or Worker: ");
     let cli_input = input();
-    println!();
     if cli_input.eq_ignore_ascii_case("Worker") {
         println!("Manager IP addr: ");
         let manager_ip_addr: String = input();
+
+        println!("Working..");
 
         let end = dataset.len() - 8;
 
