@@ -237,6 +237,8 @@ pub fn main() {
                         s.spawn(move || {
                             let mut net0 = pair[0];
                             let mut net1 = pair[1];
+                            net0.reset_history();
+                            net1.reset_history();
                             let mut net0_err: u32 = 0;
                             let mut net1_err: u32 = 0;
 
@@ -286,6 +288,8 @@ pub fn main() {
                     handles.push(s.spawn(move || {
                         let mut net0 = pair[0];
                         let mut net1 = pair[1];
+                        net0.reset_history();
+                        net1.reset_history();
                         let mut net0_err: u32 = 0;
                         let mut net1_err: u32 = 0;
 
