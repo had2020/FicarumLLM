@@ -150,7 +150,7 @@ pub fn main() {
     use std::io::{self, BufRead, Write};
 
     let mut bot: Box<NueralNet> =
-        NueralNet::load(std::path::Path::new("../champions/maleficarum.bin"))
+        NueralNet::load(std::path::Path::new("../champions/best_net.bin"))
             .expect("Failed to load saved net!");
 
     let stdin = io::stdin();
