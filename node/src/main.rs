@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use input_method::input;
 use krak_net_ml::{
     fs_net_helpers::*,
@@ -229,7 +231,7 @@ pub fn main() {
         let end = dataset.len() - 8;
 
         loop {
-            for _gen in 0..1000 {
+            for _gen in 0..4096 {
                 std::thread::scope(|s| {
                     for pair in champions.chunks_exact_mut(2) {
                         let data = &dataset;
@@ -335,6 +337,9 @@ pub fn main() {
                 Ok(()) => println!("[WORKER] sent! err={best_err} -> {manager_ip_addr}"),
                 Err(e) => eprintln!("[WORKER] send_tcp FAILED to {manager_ip_addr}: {e}"),
             }
+            best_net
+                .save(Path::new("../champions/best_net.bin"))
+                .unwrap_or_default();
         }
     } else {
         // Manager
