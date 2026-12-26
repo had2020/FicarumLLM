@@ -29,14 +29,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "experiment"
-version = "0.1.0"
-dependencies = [
- "krak_net_ml",
- "rand",
-]
-
-[[package]]
 name = "getrandom"
 version = "0.4.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -49,15 +41,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "input_method"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d7c26bec69d1b9c45f25db5620f98d2431ab254eed1adc43f4d4284864d1d5cf"
+
+[[package]]
 name = "krak_net_ml"
-version = "0.0.4"
-source = "git+https://github.com/had2020/KrakNetML.git#4b9b44be199c834750aa9e6d4adcf7cbdd3cd03f"
+version = "0.0.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "56af9550737207c73ad7d38210f2212f44436e3034ac6627efe199e7631d43a4"
 
 [[package]]
 name = "libc"
 version = "0.2.192"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
+
+[[package]]
+name = "node"
+version = "0.0.1"
+dependencies = [
+ "input_method",
+ "krak_net_ml",
+ "rand",
+]
 
 [[package]]
 name = "r-efi"

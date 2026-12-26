@@ -1,0 +1,9 @@
+[package]
+name = "node"
+version = "0.0.1"
+edition = "2024"
+
+[dependencies]
+input_method = "0.1.0"
+krak_net_ml = "0.0.5"
+rand = "0.10.5"
