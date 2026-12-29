@@ -3,12 +3,5 @@
 version = 4
 
 [[package]]
-name = "common"
-version = "0.0.1"
-
-[[package]]
-name = "interface"
-version = "0.0.1"
-dependencies = [
- "common",
-]
+name = "tiny_ficarum"
+version = "0.1.0"
