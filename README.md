@@ -1,5 +1,7 @@
 # FicarumLLM
 
+VERY WORK IN PROGRESS AWAITING my embedding model first.
+
 A zero-dependency, bitwise and ternary language model built from scratch in pure Rust to experiment with [`krak_net_ml`](https://crates.io/crates/krak_net_ml).
 
 ## Overview
