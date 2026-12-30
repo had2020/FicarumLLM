@@ -4,6 +4,7 @@ use krak_net_ml::non_diff_ml::SoftMISCVmLayer;
 use krak_net_ml::prng_helpers::splitmix64;
 use krak_net_ml::ternary_ml::TrinarizedSpikingLayer;
 
+#[derive(Clone, Copy)]
 #[repr(C, align(64))]
 pub struct NeuralNet {
     pub l0: TrinarizedSpikingLayer<8, 512, 8>,
