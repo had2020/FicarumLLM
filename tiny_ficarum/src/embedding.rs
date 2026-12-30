@@ -102,6 +102,16 @@ pub fn similarity(token_a: Token, token_b: Token) -> f64 {
     1.0 - (distance as f64 / max_distance as f64)
 }
 
+#[inline(always)]
+pub fn bitmask_to_token(mask: u64) -> Option<Token> {
+    let idx = mask.trailing_zeros();
+    if mask.is_power_of_two() && idx <= 52 {
+        Some(unsafe { core::mem::transmute::<u8, Token>(idx as u8) })
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

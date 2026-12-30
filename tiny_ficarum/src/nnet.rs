@@ -48,11 +48,11 @@ impl NeuralNet {
         ca_rule110(&mut h_buf_512_1, &h_buf_512_0);
 
         self.l4.forward(&h_buf_512_1, &mut h_buf_512_0);
-        residua_xor(&mut h_buf_512_0, &h_buf_512_1); // #
+        residua_xor(&mut h_buf_512_0, &h_buf_512_1);
 
         self.l5.forward(&h_buf_512_0, &mut h_buf_256_0);
-        let src_half: &[u64; 4] = h_buf_512_0[..4].try_into().unwrap();
-        majority_gate(&mut h_buf_256_0, src_half);
+        //let src_half: &[u64; 4] = h_buf_512_0[..4].try_into().unwrap();
+        //majority_gate(&mut h_buf_256_0, src_half);
 
         self.l6.forward(&h_buf_256_0, &mut h_buf_128_0);
 
@@ -60,7 +60,18 @@ impl NeuralNet {
 
         return h_buf_64_0[0];
     }
-    pub fn mutate(&mut self, prng: u64) {}
+    pub fn mutate(&mut self, prng: u64, mutation_rate: u64) {
+        self.l0.mutate(prng, mutation_rate);
+        self.l1.mutate(prng, mutation_rate);
+        self.l2.mutate(prng, mutation_rate);
+        self.l3.mutate(prng, mutation_rate);
+        self.l4.mutate(prng, mutation_rate);
+        self.l5.mutate(prng, mutation_rate);
+        self.l6.mutate(prng, mutation_rate);
+        self.l7.mutate(prng, mutation_rate);
+    }
+
+    //pub fn tessellation
 
     pub fn save<P: AsRef<std::path::Path>>(&self, path: P) -> std::io::Result<()> {
         save_to_file(path, self)
