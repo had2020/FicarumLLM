@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use rand::random;
 
 use crate::embedding::*;
@@ -6,12 +8,12 @@ use crate::tokenizer::*;
 use crate::tokenset::*;
 
 pub fn run_worker() {
-    loop {
-        let mut net = NeuralNet::new(random());
-        let out: u64 = net.full_forward([0, 3, 4, 4, 55, 55, 44, 445]);
-        let output = bitmask_to_token(out);
-        if output.is_some() {
-            println!("{:?}", output);
-        }
-    }
+    let dataset: String = std::fs::read_to_string(Path::new("../datasets/tinyset.txt"))
+        .expect("Failed to read dataset file!");
+    //for i in dataset
+
+    let mut net = NeuralNet::new(random());
+    let out: u64 = net.full_forward([0, 3, 4, 4, 55, 55, 44, 445]);
+    let output = decode_nearest_token(out);
+    println!("{:?}", output);
 }

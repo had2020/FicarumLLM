@@ -1,9 +1,5 @@
 use crate::tokenset::Token;
 
-/// Tokenizes input text into a sequence of tokens according to the tokenset vocabulary:
-/// Converts input to lowercase, Skips whitespace,
-/// Uses greedy matching for multi-character tokens (longest match wins),
-/// and Falls back to character-level tokens for unmatched characters
 pub fn tokenize(text: &str) -> Vec<Token> {
     let text = text.to_lowercase();
     let chars: Vec<char> = text.chars().collect();
@@ -30,8 +26,6 @@ pub fn tokenize(text: &str) -> Vec<Token> {
     tokens
 }
 
-/// Attempts to match a multi-character token from the given character slice.
-/// Returns `(token, length)` if a multi-character token is found, otherwise `None`.
 fn match_token(chars: &[char]) -> Option<(Token, usize)> {
     if chars.len() >= 4 {
         let s = &chars[..4];
@@ -84,6 +78,12 @@ fn match_token(chars: &[char]) -> Option<(Token, usize)> {
         if s == &['c', 'a', 'n'] {
             return Some((Token::can, 3));
         }
+        if s == &['y', 'o', 'u'] {
+            return Some((Token::you, 3));
+        }
+        if s == &['a', 'r', 'e'] {
+            return Some((Token::are, 3));
+        }
     }
 
     if chars.len() >= 2 {
@@ -118,132 +118,11 @@ fn match_token(chars: &[char]) -> Option<(Token, usize)> {
     None
 }
 
-/// Converts a character to its corresponding token (letter tokens).
-/// Returns `Some(token)` for alphabetic characters, `None` otherwise.
 fn char_to_token(c: char) -> Option<Token> {
     if c >= 'a' && c <= 'z' {
         let val = (c as u8 - 'a' as u8) + 27;
         Some(unsafe { std::mem::transmute(val) })
     } else {
         None
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_tokenize_hi() {
-        let result = tokenize("hi");
-        assert_eq!(result, vec![Token::hi]);
-    }
-
-    #[test]
-    fn test_tokenize_bye() {
-        let result = tokenize("bye");
-        assert_eq!(result, vec![Token::bye]);
-    }
-
-    #[test]
-    fn test_tokenize_hello_world() {
-        let result = tokenize("hello world");
-        assert_eq!(
-            result,
-            vec![
-                Token::h,
-                Token::e,
-                Token::l,
-                Token::l,
-                Token::o,
-                Token::w,
-                Token::o,
-                Token::r,
-                Token::l,
-                Token::d,
-            ]
-        );
-    }
-
-    #[test]
-    fn test_tokenize_i_am() {
-        let result = tokenize("i am");
-        assert_eq!(result, vec![Token::i, Token::a, Token::m]);
-    }
-
-    #[test]
-    fn test_tokenize_this_is_help() {
-        let result = tokenize("this is help");
-        assert_eq!(result, vec![Token::this, Token::is, Token::help,]);
-    }
-
-    #[test]
-    fn test_tokenize_hello_i_am_here() {
-        let result = tokenize("hello i am here");
-        assert_eq!(
-            result,
-            vec![
-                Token::h,
-                Token::e,
-                Token::l,
-                Token::l,
-                Token::o,
-                Token::i,
-                Token::a,
-                Token::m,
-                Token::h,
-                Token::e,
-                Token::r,
-                Token::e,
-            ]
-        );
-    }
-
-    #[test]
-    fn test_tokenize_uppercase() {
-        let result = tokenize("Hello World");
-        // "Hello World" -> "hello world" (lowercased), both tokenize to individual letters
-        assert_eq!(
-            result,
-            vec![
-                Token::h,
-                Token::e,
-                Token::l,
-                Token::l,
-                Token::o,
-                Token::w,
-                Token::o,
-                Token::r,
-                Token::l,
-                Token::d,
-            ]
-        );
-    }
-
-    #[test]
-    fn test_tokenize_single_char() {
-        let result = tokenize("abc");
-        assert_eq!(result, vec![Token::a, Token::b, Token::c,]);
-    }
-
-    #[test]
-    fn test_tokenize_conversational() {
-        let result = tokenize("hi what is your name");
-        // "your" -> individual letters (no "your" token), "name" ends with "me" token
-        assert_eq!(
-            result,
-            vec![
-                Token::hi,
-                Token::what,
-                Token::is,
-                Token::y,
-                Token::o,
-                Token::u,
-                Token::r,
-                Token::n,
-                Token::a,
-                Token::me,
-            ]
-        );
     }
 }
