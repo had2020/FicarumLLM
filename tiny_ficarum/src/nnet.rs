@@ -1,12 +1,14 @@
 use krak_net_ml::cross_talk::{ca_rule110, majority_gate, residua_xor};
 use krak_net_ml::fs_net_helpers::*;
-use krak_net_ml::ternary_ml::{TrinarizedAttentionLayer, TrinarizedSpikingLayer};
+use krak_net_ml::non_diff_ml::SoftMISCVmLayer;
+use krak_net_ml::prng_helpers::splitmix64;
+use krak_net_ml::ternary_ml::TrinarizedSpikingLayer;
 
 #[repr(C, align(64))]
 pub struct NeuralNet {
     pub l0: TrinarizedSpikingLayer<8, 512, 8>,
-    pub l1: TrinarizedAttentionLayer<8, 512, 8>,
-    pub l2: TrinarizedSpikingLayer<8, 512, 8>,
+    pub l1: TrinarizedSpikingLayer<8, 512, 8>,
+    pub l2: SoftMISCVmLayer<8, 512, 8>,
     pub l3: TrinarizedSpikingLayer<8, 512, 8>,
     pub l4: TrinarizedSpikingLayer<8, 512, 8>,
     pub l5: TrinarizedSpikingLayer<8, 256, 4>,
@@ -18,8 +20,8 @@ impl NeuralNet {
     pub fn new(mut seed: u64) -> Self {
         Self {
             l0: TrinarizedSpikingLayer::new(&mut seed),
-            l1: TrinarizedAttentionLayer::new(&mut seed),
-            l2: TrinarizedSpikingLayer::new(&mut seed),
+            l1: TrinarizedSpikingLayer::new(&mut seed),
+            l2: SoftMISCVmLayer::new(),
             l3: TrinarizedSpikingLayer::new(&mut seed),
             l4: TrinarizedSpikingLayer::new(&mut seed),
             l5: TrinarizedSpikingLayer::new(&mut seed),
@@ -34,11 +36,9 @@ impl NeuralNet {
         let mut h_buf_128_0 = [0_u64; 2];
         let mut h_buf_64_0 = [0_u64; 1];
 
-        // Layer 0: inputs -> h0
         self.l0.forward(&inputs, &mut h_buf_512_0);
 
-        let attention0 = [h_buf_512_0];
-        self.l1.forward(&h_buf_512_0, &attention0, &mut h_buf_512_1);
+        self.l1.forward(&h_buf_512_0, &mut h_buf_512_1);
         residua_xor(&mut h_buf_512_1, &h_buf_512_0);
 
         self.l2.forward(&h_buf_512_1, &mut h_buf_512_0);
@@ -51,24 +51,34 @@ impl NeuralNet {
         residua_xor(&mut h_buf_512_0, &h_buf_512_1);
 
         self.l5.forward(&h_buf_512_0, &mut h_buf_256_0);
-        //let src_half: &[u64; 4] = h_buf_512_0[..4].try_into().unwrap();
-        //majority_gate(&mut h_buf_256_0, src_half);
+        for i in 0..4 {
+            h_buf_256_0[i] ^= h_buf_512_0[i] ^ h_buf_512_0[i + 4];
+        }
 
         self.l6.forward(&h_buf_256_0, &mut h_buf_128_0);
+        for i in 0..2 {
+            h_buf_128_0[i] ^= h_buf_256_0[i] ^ h_buf_256_0[i + 2];
+        }
 
         self.l7.forward(&h_buf_128_0, &mut h_buf_64_0);
-
-        return h_buf_64_0[0];
+        h_buf_64_0[0] ^ h_buf_128_0[0] ^ h_buf_128_0[1]
     }
-    pub fn mutate(&mut self, prng: u64, mutation_rate: u64) {
+    pub fn mutate(&mut self, prng: u64, mutation_rate: u64) -> u64 {
+        let mut prng = prng;
         self.l0.mutate(prng, mutation_rate);
+        splitmix64(&mut prng);
         self.l1.mutate(prng, mutation_rate);
-        self.l2.mutate(prng, mutation_rate);
+        splitmix64(&mut prng);
         self.l3.mutate(prng, mutation_rate);
+        splitmix64(&mut prng);
         self.l4.mutate(prng, mutation_rate);
+        splitmix64(&mut prng);
         self.l5.mutate(prng, mutation_rate);
+        splitmix64(&mut prng);
         self.l6.mutate(prng, mutation_rate);
+        splitmix64(&mut prng);
         self.l7.mutate(prng, mutation_rate);
+        return splitmix64(&mut prng);
     }
 
     //pub fn tessellation

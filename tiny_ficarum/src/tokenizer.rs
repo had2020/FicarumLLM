@@ -50,6 +50,9 @@ fn match_token(chars: &[char]) -> Option<(Token, usize)> {
         if s == &['g', 'o', 'o', 'd'] {
             return Some((Token::good, 4));
         }
+        if s == &['f', 'i', 'n', 'e'] {
+            return Some((Token::fine, 3));
+        }
     }
 
     if chars.len() >= 3 {
@@ -65,9 +68,6 @@ fn match_token(chars: &[char]) -> Option<(Token, usize)> {
         }
         if s == &['n', 'o', 't'] {
             return Some((Token::not, 3));
-        }
-        if s == &['f', 'i', 'n', 'e'] {
-            return Some((Token::fine, 3));
         }
         if s == &['n', 'e', 'w'] {
             return Some((Token::new, 3));
