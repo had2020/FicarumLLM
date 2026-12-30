@@ -86,8 +86,6 @@ fn load_or_init_champion(seed: u64) -> Box<NeuralNet> {
 fn eval_loss(net: &mut NeuralNet, dataset: &[u64; 256]) -> u32 {
     let mut total_err: u32 = 0;
 
-    // 32 contiguous windows of 8 u64s (64 bytes = 1 cache line each).
-    // Strictly linear access pattern for the hardware prefetcher.
     for chunk_idx in 0..32 {
         let base = chunk_idx * 8;
         let window: [u64; 8] = dataset[base..base + 8].try_into().unwrap();
@@ -118,7 +116,6 @@ pub fn run_worker(manager_addr: &str, generations_per_thread: u64) {
     println!("[WORKER] Manager: {manager_addr} | threads: {num_threads} | start loss: {seed_loss}");
 
     loop {
-        // Share the current champion read-only across threads (1 Arc, zero stack copies)
         let shared_seed: Arc<NeuralNet> = Arc::from(seed_net);
         let mut handles = Vec::with_capacity(num_threads);
 
@@ -134,19 +131,16 @@ pub fn run_worker(manager_addr: &str, generations_per_thread: u64) {
                         0b1001_1110_0011_0111_0111_1001_1011_1001_0111_1111_0100_1010_0111_1100_0001_0101,
                     );
 
-                // Keep both networks on the heap, allocated ONCE per thread
                 let mut best_net: Box<NeuralNet> = Box::new((*local_seed).clone());
                 let mut candidate: Box<NeuralNet> = Box::new((*local_seed).clone());
                 let mut best_loss = local_loss;
 
                 for generation in 0..generations_per_thread {
-                    // Reuse the heap buffer instead of allocating or touching the stack
                     candidate.clone_from(&best_net);
                     t_prng = candidate.mutate(t_prng, local_mut_rate);
                     let cand_loss = eval_loss(&mut candidate, &dataset);
 
                     if cand_loss <= best_loss {
-                        // Pointer swap (2 MOV instructions) instead of copying the whole net
                         std::mem::swap(&mut best_net, &mut candidate);
                         best_loss = cand_loss;
                     }
@@ -166,7 +160,6 @@ pub fn run_worker(manager_addr: &str, generations_per_thread: u64) {
             }));
         }
 
-        // Drop our read-only reference once threads have finished
         drop(shared_seed);
 
         let (local_best_net, local_best_loss) = handles
