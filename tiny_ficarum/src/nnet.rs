@@ -1,23 +1,65 @@
+use krak_net_ml::cross_talk::{ca_rule110, majority_gate, residua_xor};
 use krak_net_ml::fs_net_helpers::*;
-use krak_net_ml::prng_helpers::*;
-use krak_net_ml::ternary_ml::TrinarizedAttentionLayer;
-use krak_net_ml::ternary_ml::TrinarizedSpikingLayer;
+use krak_net_ml::ternary_ml::{TrinarizedAttentionLayer, TrinarizedSpikingLayer};
 
 #[repr(C, align(64))]
 pub struct NeuralNet {
-    pub l0: TrinarizedSpikingLayer<4, 512, 8>,
+    pub l0: TrinarizedSpikingLayer<8, 512, 8>,
     pub l1: TrinarizedAttentionLayer<8, 512, 8>,
-    pub l2: TrinarizedSpikingLayer<8, 1024, 16>,
-    pub l3: TrinarizedSpikingLayer<16, 1024, 16>,
-    pub l4: TrinarizedSpikingLayer<16, 512, 8>,
+    pub l2: TrinarizedSpikingLayer<8, 512, 8>,
+    pub l3: TrinarizedSpikingLayer<8, 512, 8>,
+    pub l4: TrinarizedSpikingLayer<8, 512, 8>,
     pub l5: TrinarizedSpikingLayer<8, 256, 4>,
     pub l6: TrinarizedSpikingLayer<4, 128, 2>,
     pub l7: TrinarizedSpikingLayer<2, 64, 1>,
 }
 
 impl NeuralNet {
-    pub fn new() {}
-    pub fn full_forward() {}
+    pub fn new(mut seed: u64) -> Self {
+        Self {
+            l0: TrinarizedSpikingLayer::new(&mut seed),
+            l1: TrinarizedAttentionLayer::new(&mut seed),
+            l2: TrinarizedSpikingLayer::new(&mut seed),
+            l3: TrinarizedSpikingLayer::new(&mut seed),
+            l4: TrinarizedSpikingLayer::new(&mut seed),
+            l5: TrinarizedSpikingLayer::new(&mut seed),
+            l6: TrinarizedSpikingLayer::new(&mut seed),
+            l7: TrinarizedSpikingLayer::new(&mut seed),
+        }
+    }
+    pub fn full_forward(&mut self, inputs: [u64; 8]) -> u64 {
+        let mut h_buf_512_0 = [0_u64; 8];
+        let mut h_buf_512_1 = [0_u64; 8];
+        let mut h_buf_256_0 = [0_u64; 4];
+        let mut h_buf_128_0 = [0_u64; 2];
+        let mut h_buf_64_0 = [0_u64; 1];
+
+        // Layer 0: inputs -> h0
+        self.l0.forward(&inputs, &mut h_buf_512_0);
+
+        let attention0 = [h_buf_512_0];
+        self.l1.forward(&h_buf_512_0, &attention0, &mut h_buf_512_1);
+        residua_xor(&mut h_buf_512_1, &h_buf_512_0);
+
+        self.l2.forward(&h_buf_512_1, &mut h_buf_512_0);
+        residua_xor(&mut h_buf_512_0, &h_buf_512_1);
+
+        self.l3.forward(&h_buf_512_0, &mut h_buf_512_1);
+        ca_rule110(&mut h_buf_512_1, &h_buf_512_0);
+
+        self.l4.forward(&h_buf_512_1, &mut h_buf_512_0);
+        residua_xor(&mut h_buf_512_0, &h_buf_512_1); // #
+
+        self.l5.forward(&h_buf_512_0, &mut h_buf_256_0);
+        let src_half: &[u64; 4] = h_buf_512_0[..4].try_into().unwrap();
+        majority_gate(&mut h_buf_256_0, src_half);
+
+        self.l6.forward(&h_buf_256_0, &mut h_buf_128_0);
+
+        self.l7.forward(&h_buf_128_0, &mut h_buf_64_0);
+
+        return h_buf_64_0[0];
+    }
     pub fn mutate(&mut self, prng: u64) {}
 
     pub fn save<P: AsRef<std::path::Path>>(&self, path: P) -> std::io::Result<()> {
