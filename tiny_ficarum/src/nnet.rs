@@ -3,6 +3,7 @@ use krak_net_ml::fs_net_helpers::*;
 use krak_net_ml::non_diff_ml::SoftMISCVmLayer;
 use krak_net_ml::prng_helpers::splitmix64;
 use krak_net_ml::ternary_ml::TrinarizedSpikingLayer;
+use krak_net_ml::ternary_tessellation::{ChunkXorDelta, SweepSchedule};
 
 #[derive(Clone, Copy)]
 #[repr(C, align(64))]
@@ -98,5 +99,52 @@ impl NeuralNet {
 
     pub fn recv_tcp(bind_addr: &str) -> std::io::Result<Box<Self>> {
         recv_over_tcp(bind_addr)
+    }
+
+    #[inline]
+    pub fn tessellate_step(
+        &mut self,
+        prng: u64,
+        active_mask: u64,
+        rewire_rate_u8: u8,
+    ) -> (u64, [ChunkXorDelta; 7]) {
+        let mut rng = prng;
+        let mut deltas = [ChunkXorDelta::identity(); 7];
+
+        macro_rules! step_layer {
+            ($idx:expr, $layer:expr, $in_chunks:expr, $out_neurons:expr) => {{
+                let r = splitmix64(&mut rng);
+                let neuron = (r as usize) & ($out_neurons - 1);
+                let chunk = ((r >> 16) as usize) & ($in_chunks - 1);
+                let mode = ((r >> 32) & 0xFF) as u8;
+
+                deltas[$idx] = if mode < rewire_rate_u8 {
+                    $layer.rewire_synapse(neuron, chunk, &mut rng)
+                } else {
+                    $layer.mutate_active_chunk(neuron, chunk, active_mask, &mut rng)
+                };
+            }};
+        }
+
+        step_layer!(0, self.l0, 8, 512);
+        step_layer!(1, self.l1, 8, 512);
+        step_layer!(2, self.l3, 8, 512);
+        step_layer!(3, self.l4, 8, 512);
+        step_layer!(4, self.l5, 8, 256);
+        step_layer!(5, self.l6, 4, 128);
+        step_layer!(6, self.l7, 2, 64);
+
+        (splitmix64(&mut rng), deltas)
+    }
+
+    #[inline(always)]
+    pub fn rollback_tessellation(&mut self, deltas: [ChunkXorDelta; 7]) {
+        self.l0.xor_toggle_delta(deltas[0]);
+        self.l1.xor_toggle_delta(deltas[1]);
+        self.l3.xor_toggle_delta(deltas[2]);
+        self.l4.xor_toggle_delta(deltas[3]);
+        self.l5.xor_toggle_delta(deltas[4]);
+        self.l6.xor_toggle_delta(deltas[5]);
+        self.l7.xor_toggle_delta(deltas[6]);
     }
 }

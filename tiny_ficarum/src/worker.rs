@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::thread;
 
 const CHAMP_PATH: &str = "../models/champion.bin";
+const REWIRE_RATE_U8: u8 = 64;
 
 pub fn run_expecteds() {
     let raw_dataset: String = std::fs::read_to_string(Path::new("../datasets/tinyset.txt"))
@@ -105,6 +106,8 @@ pub fn run_worker(manager_addr: &str, generations_per_thread: u64) {
     ensure_models_dir();
     let dataset = Arc::new(load_dataset());
 
+    let active_mask: u64 = dataset.iter().fold(0u64, |acc, &w| acc | w);
+
     let num_threads = thread::available_parallelism()
         .map(|n| n.get())
         .unwrap_or(1);
@@ -136,13 +139,26 @@ pub fn run_worker(manager_addr: &str, generations_per_thread: u64) {
                 let mut best_loss = local_loss;
 
                 for generation in 0..generations_per_thread {
-                    candidate.clone_from(&best_net);
-                    t_prng = candidate.mutate(t_prng, local_mut_rate);
-                    let cand_loss = eval_loss(&mut candidate, &dataset);
+                    if (generation & 1) == 0 {
+                        let (next_rng, deltas) =
+                            best_net.tessellate_step(t_prng, active_mask, REWIRE_RATE_U8);
+                        t_prng = next_rng;
+                        let cand_loss = eval_loss(&mut best_net, &dataset);
 
-                    if cand_loss <= best_loss {
-                        std::mem::swap(&mut best_net, &mut candidate);
-                        best_loss = cand_loss;
+                        if cand_loss <= best_loss {
+                            best_loss = cand_loss;
+                        } else {
+                            best_net.rollback_tessellation(deltas);
+                        }
+                    } else {
+                        candidate.clone_from(&best_net);
+                        t_prng = candidate.mutate(t_prng, local_mut_rate);
+                        let cand_loss = eval_loss(&mut candidate, &dataset);
+
+                        if cand_loss <= best_loss {
+                            std::mem::swap(&mut best_net, &mut candidate);
+                            best_loss = cand_loss;
+                        }
                     }
 
                     if tid == 0 && generation > 0 && generation % 1000 == 0 {
