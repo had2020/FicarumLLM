@@ -3,5 +3,14 @@
 version = 4
 
 [[package]]
+name = "krak_net_ml"
+version = "0.0.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6281921a9710302ac1fbd7eb747ac8f4a7322a508ae4d570d2db4d5756b5823e"
+
+[[package]]
 name = "tiny_ficarum"
 version = "0.1.0"
+dependencies = [
+ "krak_net_ml",
+]
