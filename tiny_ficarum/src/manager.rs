@@ -13,7 +13,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::thread;
 
-const CHAMP_PATH: &str = "../models/champion.bin";
+const CHAMP_PATH: &str = "../models/tiny_ficarum.bin";
 
 fn ensure_models_dir() {
     if let Some(parent) = Path::new(CHAMP_PATH).parent() {

@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::thread;
 
-const CHAMP_PATH: &str = "../models/champion.bin";
+const CHAMP_PATH: &str = "../models/tiny_ficarum.bin";
 const REWIRE_RATE_U8: u8 = 64;
 
 fn ensure_models_dir() {

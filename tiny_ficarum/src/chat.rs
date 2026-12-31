@@ -4,7 +4,7 @@ use crate::tokenset::*;
 use std::io::{self, BufRead, Write};
 use std::path::Path;
 
-const CHAMP_PATH: &str = "../models/champion.bin";
+const CHAMP_PATH: &str = "../models/tiny_ficarum.bin";
 const WINDOW_SIZE: usize = 8;
 const DEFAULT_MAX_TOKENS: usize = 32;
 
@@ -25,20 +25,15 @@ fn push_window(window: &mut [u64; WINDOW_SIZE], next: u64) {
     window[WINDOW_SIZE - 1] = next;
 }
 
-/// Converts a `Token` into a clean display string matching `tinyset.txt`.
-/// Adjust the `Debug` cleanup if you prefer an explicit `match tok`.
 #[inline]
 fn format_token(tok: Token) -> String {
     let raw = format!("{tok:?}").to_lowercase();
-    // Example: if your enum has `ChI` or `ch_i`, normalize it if needed:
     match raw.as_str() {
         "ch_i" => "i".to_string(),
         _ => raw,
     }
 }
 
-/// Returns true if the token is a single character (so we can decide whether
-/// to collapse runs of single letters or print them cleanly).
 #[inline(always)]
 fn is_single_char(s: &str) -> bool {
     s.len() == 1
@@ -93,7 +88,6 @@ pub fn run_chat() {
             push_window(&mut window, token_to_bitmask(tok));
         }
 
-        // Autoregressive generation with clean spacing & optional line wrapping
         print!("[BOT] ");
         let mut prev_was_single = false;
         let mut last_tok_str = String::new();
@@ -104,7 +98,6 @@ pub fn run_chat() {
             let out_tok = decode_token(raw_out);
             let tok_str = format_token(out_tok);
 
-            // Track consecutive identical tokens to stop runaway loops
             if tok_str == last_tok_str {
                 repeat_count += 1;
                 if repeat_count >= 3 {
@@ -117,10 +110,7 @@ pub fn run_chat() {
 
             let cur_is_single = is_single_char(&tok_str);
             if step > 0 {
-                // Keep words space-separated, but tighten adjacent single chars
-                // (except "i" which is a real word in your dataset)
                 if cur_is_single && prev_was_single && tok_str != "i" {
-                    // no extra space
                 } else {
                     print!(" ");
                 }
